@@ -1051,6 +1051,6 @@ $('v-administracion').addEventListener('click',ev=>{
 });
 
 /* NEXO Admin lee la gestión ya cargada (solo lectura). */
-window.NX_G={get:()=>({G,gConn,gErr,gLoading,calc:gCalc,money,tcv:tc()}),load:()=>loadGestion(true)};
+window.NX_G={get:()=>({G,gConn,gErr,gLoading,calc:gCalc,money,tcv:tc(),fin:{empresas:S.empresas||[],movs:AM,pend:AP,saldo,tc:S.tc}}),load:()=>loadGestion(true)};
 G_INIT=true;render();
 }

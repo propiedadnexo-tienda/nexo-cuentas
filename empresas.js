@@ -87,7 +87,7 @@
     S.filas.forEach(function (f) {
       var abierta = S.vista !== 'general' && S.sel === f.id, e = S.estado[f.id];
       h += '<div class="emp' + (abierta ? ' on' : '') + '"><button class="nb" data-e="' + f.id + '"><span class="dot ' + (e ? e.estado : '') + '"></span><span style="flex:1">' + esc(f.nombre) + '</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b95a1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(' + (abierta ? 90 : 0) + 'deg)"><path d="M9 6l6 6-6 6"/></svg></button>';
-      if (abierta) { h += '<div class="sub">'; OPC.forEach(function (o) { h += '<button data-o="' + o[0] + '" class="' + (S.vista === o[0] ? 'on' : '') + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + o[2] + '"/></svg><span style="flex:1">' + o[1] + '</span>' + (o[0] === 'emergencia' ? '<span class="dot caida"></span>' : '') + '</button>'; }); h += '</div>'; }
+      if (abierta) { h += '<div class="sub">'; OPC.forEach(function (o) { h += '<button data-o="' + o[0] + '" class="' + (S.vista === o[0] ? 'on' : '') + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + o[2] + '"/></svg><span style="flex:1">' + o[1] + '</span>' + (o[0] === 'emergencia' ? '<span class="dot caida"></span>' : '') + '</button>'; }); h += '</div>'; if (esAuto(f) && subsG().length) { h += '<div class="lbl" style="padding-left:14px">Sus empresas</div><div class="sub">' + subsG().map(function (o) { return '<button data-sub="' + esc(o.id) + '" class="' + (S.vista === 'negocio' && S.sub === o.id ? 'on' : '') + '"><span class="dot" style="background:#6b7480"></span><span style="flex:1">' + esc(o.nombre) + '</span></button>'; }).join('') + '</div>'; } }
       h += '</div>';
     });
     return h + '<button class="add" data-nueva="1">+ Agregar empresa</button><div class="pie">Solo tú entras aquí.<br>Cada cambio queda en el historial.<br><a href="#resumen">← Volver a NEXO Finance</a></div></aside>';
@@ -227,12 +227,53 @@
     h += '<div class="g g3">' + kpiH('Clientes activos', String(tot.act), ems.length + ' empresas') + kpiH('Cuentas por liberar', String(tot.mor), 'clientes que no pagaron', tot.mor ? 'mal' : 'ok') + kpiH('Vencido sin pagar', g.money(tot.deuda), 'clientes que no pagaron', tot.deuda ? 'mal' : 'ok') + kpiH('Cobrado este mes', g.money(tot.mes), '', 'ok') + kpiH('Ingreso de hoy', g.money(tot.hoy), '') + kpiH('Ganancia del mes', g.money(tot.gana), 'cobrado − costos', tot.gana < 0 ? 'mal' : 'ok') + '</div>';
     return h + ems.map(function (o) { return bloqueEmpresaG(o, g); }).join('');
   }
+
+  /* ---------- Sub-empresas dentro de NEXO AUTOMATIC ---------- */
+  function esAuto(f) { return normN(f.nombre) === 'nexoautomatic'; }
+  function subsG() { var g = gest(); return g && g.G && Array.isArray(g.G.empresas) ? g.G.empresas : []; }
+  function subActual() { return subsG().filter(function (o) { return o.id === S.sub; })[0] || null; }
+  function finDe(o, g) {
+    var F = g.fin || { empresas: [], movs: [], pend: [] }, fe = F.empresas.filter(function (x) { return x.src === o.id; })[0] || F.empresas.filter(function (x) { return normN(x.nombre) === normN(o.nombre); })[0];
+    return { fe: fe || null, movs: fe ? F.movs.filter(function (x) { return x.empresa === fe.id; }) : [], pend: fe ? F.pend.filter(function (x) { return x.empresa === fe.id; }) : [], saldo: F.saldo };
+  }
+  function pen(x, g) { return Number(x.monto || 0) * (x.moneda === 'USD' ? g.tcv : 1); }
+  function tarjetaSub(o, g) {
+    var r = resumenG(o, g), c = r.c, mal = c.morosos.length;
+    return '<div class="card" style="border-left:3px solid ' + (mal ? '#f87171' : '#86efac') + '"><div style="display:flex;gap:10px;align-items:center"><b style="flex:1;font:700 16px \'Inter Tight\',Inter">' + esc(o.nombre) + '</b>' + (mal ? '<span class="pill" style="color:#f87171;border-color:#4a2424">' + mal + ' sin pagar</span>' : '<span class="pill" style="color:#86efac">Al día</span>') + '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-size:13px"><span class="mut">Clientes activos</span><b style="text-align:right">' + c.activos.length + '</b><span class="mut">Cobrado este mes</span><b style="text-align:right">' + g.money(r.cobradoMes) + '</b><span class="mut">Ganancia del mes</span><b style="text-align:right;color:' + (r.gana < 0 ? '#f87171' : '#86efac') + '">' + g.money(r.gana) + '</b><span class="mut">Por liberar</span><b style="text-align:right">' + (c.morosos.length + c.porCerrar.length) + ' cuenta(s)</b><span class="mut">Deuda</span><b style="text-align:right;color:' + (c.T.deuda ? '#f87171' : '#eef1f4') + '">' + g.money(c.T.deuda) + '</b></div>' +
+      '<div><button class="btn pri" data-sub="' + esc(o.id) + '">Entrar</button></div></div>';
+  }
+  function vSubs(f) {
+    var g = gest(), h = cabecera(f);
+    if (!g || !g.G || !Array.isArray(g.G.empresas)) return h + (S.fin ? '<p class="mut">Cargando las empresas de NEXO AUTOMATIC…</p>' : '<div class="aviso"><b>NEXO AUTOMATIC no está conectado.</b><br>Pega el código de tu cuenta en NEXO Finance → Administración.</div>');
+    var subs = subsG();
+    return h + '<div><h3 style="margin:0 0 4px">Empresas que trabajan con NEXO AUTOMATIC · ' + subs.length + '</h3><p class="mut" style="margin:0">Entra a cada una para ver sus finanzas, movimientos, cobros y cuentas.</p></div><div class="g gc">' + subs.map(function (o) { return tarjetaSub(o, g); }).join('') + '</div>';
+  }
+  function vSub(f, o) {
+    var g = gest(), r = resumenG(o, g), fd = finDe(o, g), tab = S.subtab || 'cobros', ahora = hoyISO().slice(0, 7);
+    var ing = 0, gas = 0, ingM = 0, gasM = 0;
+    fd.movs.forEach(function (x) { var v = pen(x, g); if (x.tipo === 'ingreso') { ing += v; if (String(x.fecha).slice(0, 7) === ahora) ingM += v; } else if (x.tipo === 'gasto') { gas += v; if (String(x.fecha).slice(0, 7) === ahora) gasM += v; } });
+    var tabs = [['cobros', 'Cobros y cuentas'], ['finanzas', 'Finanzas propias'], ['movs', 'Movimientos · ' + fd.movs.length], ['pend', 'Por cobrar y pagar · ' + fd.pend.length]];
+    var h = '<header><button class="btn" data-ir="' + f.id + '">← ' + esc(f.nombre) + '</button> <span class="mut" style="margin-left:8px">/</span> <h1 style="display:inline;margin-left:8px">' + esc(o.nombre) + '</h1></header>' +
+      '<div class="g g3">' + kpiH('Cobrado este mes', g.money(r.cobradoMes), r.hoyN + ' pago(s) hoy', 'ok') + kpiH('Ganancia del mes', g.money(r.gana), 'cobrado − inversión', r.gana < 0 ? 'mal' : 'ok') + kpiH('Vencido sin pagar', g.money(r.c.T.deuda), r.c.morosos.length + ' cliente(s)', r.c.T.deuda ? 'mal' : 'ok') + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' + tabs.map(function (t) { return '<button class="btn' + (tab === t[0] ? ' pri' : '') + '" data-subtab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    if (tab === 'cobros') return h + bloqueEmpresaG(o, g);
+    if (!fd.fe) return h + '<div class="aviso"><b>Esta empresa aún no tiene finanzas propias en NEXO Finance.</b><br>Para ver sus ingresos y gastos, créala en NEXO Finance → Empresas y conéctala con «' + esc(o.nombre) + '».</div>';
+    if (tab === 'finanzas') return h + '<div class="g g3">' + kpiH('Ingresos del mes', g.money(ingM), 'registrados en Finanzas', 'ok') + kpiH('Gastos del mes', g.money(gasM), '', gasM ? 'aviso' : '') + kpiH('Utilidad del mes', g.money(ingM - gasM), '', ingM - gasM < 0 ? 'mal' : 'ok') + kpiH('Ingresos totales', g.money(ing), '') + kpiH('Gastos totales', g.money(gas), '') + kpiH('Utilidad total', g.money(ing - gas), '', ing - gas < 0 ? 'mal' : 'ok') + '</div>';
+    if (tab === 'movs') {
+      var L = fd.movs.slice().sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); }).slice(0, 80);
+      return h + '<div class="card" style="padding:0">' + (L.length ? L.map(function (x) { var sg = x.tipo === 'ingreso' ? '+' : '−', c = x.tipo === 'ingreso' ? '#86efac' : x.tipo === 'gasto' ? '#f87171' : '#facc15'; return '<div class="row"><span class="peq" style="flex:0 0 78px">' + esc(String(x.fecha).slice(0, 10)) + '</span><span style="flex:1">' + esc(x.categoria || x.tipo) + ' <span class="peq">' + esc(x.nota || '') + '</span></span><b style="color:' + c + '">' + sg + (x.moneda === 'USD' ? 'US$ ' + Number(x.monto).toFixed(2) : g.money(x.monto)) + '</b></div>'; }).join('') : '<div class="row mut">Sin movimientos.</div>') + '</div>';
+    }
+    var P = fd.pend.filter(function (x) { return fd.saldo(x) > 0; });
+    return h + '<div class="card" style="padding:0">' + (P.length ? P.map(function (x) { var cob = x.lado === 'cobrar', venc = String(x.vence) < hoyISO(); return '<div class="row"><span class="pill" style="color:' + (cob ? '#86efac' : '#facc15') + '">' + (cob ? 'Por cobrar' : 'Por pagar') + '</span><span style="flex:1">' + esc(x.contra || x.concepto) + ' <span class="peq">' + esc(x.concepto || '') + '</span></span><span class="peq" style="color:' + (venc ? '#f87171' : '#8b95a1') + '">vence ' + esc(String(x.vence).slice(0, 10)) + '</span><b>' + (x.moneda === 'USD' ? 'US$ ' + fd.saldo(x).toFixed(2) : g.money(fd.saldo(x))) + '</b></div>'; }).join('') : '<div class="row mut">Nada pendiente.</div>') + '</div>';
+  }
   async function cargarNegocio(id) {
     S.negCarga[id] = true; pintar();
     try { S.neg[id] = await llamar('/api/negocio', { empresa_id: id }); } catch (e) { S.neg[id] = { error_empresa: e.message }; }
     S.negCarga[id] = false; pintar();
   }
   function vNegocio(f) {
+    if (esAuto(f)) { var so = S.sub ? subActual() : null; return so ? vSub(f, so) : vSubs(f); }
     var h = cabecera(f), j = S.neg[f.id], g = gest();
     // Si la empresa está en NEXO AUTOMATIC, se muestra su gestión directamente.
     var o = g && g.G && Array.isArray(g.G.empresas) ? g.G.empresas.filter(function (x) { return normN(x.nombre) === normN(f.nombre) && x.clientes; })[0] : null;
@@ -369,8 +410,8 @@
   }
 
   function ir(vista, id) {
-    if (id) S.sel = id; S.vista = vista; S.editando = null; S.aviso = ''; S.tabla = null; S.vers = null;
-    if (vista === 'finanzas') cargarGestion(); else if (vista === 'negocio') { if (!S.neg[S.sel]) cargarNegocio(S.sel); cargarGestionSilenciosa(); } else if (vista === 'datos') abrirDatos(); else if (vista === 'codigo') abrirCodigo(); else if (vista === 'historial') cargarHist(); else pintar();
+    if (id) { S.sel = id; S.sub = null; S.subtab = 'cobros'; } S.vista = vista; S.editando = null; S.aviso = ''; S.tabla = null; S.vers = null;
+    if (vista === 'finanzas') cargarGestion(); else if (vista === 'negocio') { pintar(); if (!S.neg[S.sel]) cargarNegocio(S.sel); cargarGestionSilenciosa(); } else if (vista === 'datos') abrirDatos(); else if (vista === 'codigo') abrirCodigo(); else if (vista === 'historial') cargarHist(); else pintar();
     window.scrollTo(0, 0);
   }
 
@@ -396,6 +437,8 @@
     if (D.dia != null && D.dia !== undefined && t.hasAttribute('data-dia')) { S.cal.dia = D.dia || null; return pintar(); }
     if (D.cal != null && t.hasAttribute('data-cal')) { if (D.cal === '0') { S.cal.y = new Date().getFullYear(); S.cal.m = new Date().getMonth(); } else { S.cal.m += +D.cal; if (S.cal.m < 0) { S.cal.m = 11; S.cal.y--; } if (S.cal.m > 11) { S.cal.m = 0; S.cal.y++; } } S.cal.dia = null; return pintar(); }
     if (D.ftab) { var pt = D.ftab.split('|'); S.ftab[pt[1]] = pt[0]; S.cal.dia = null; return pintar(); }
+    if (D.sub) { var fa = S.filas.filter(esAuto)[0]; if (!fa) return; S.sel = fa.id; S.vista = 'negocio'; S.sub = D.sub; S.subtab = 'cobros'; S.editando = null; S.aviso = ''; S.cal.dia = null; cargarGestionSilenciosa(); pintar(); window.scrollTo(0, 0); return; }
+    if (D.subtab) { S.subtab = D.subtab; return pintar(); }
     if (D.alerta) { return D.alerta === 'finanzas' ? (S.vista = 'finanzas', cargarGestion()) : ir('negocio', D.alerta); }
     if (D.recargarNeg) { delete S.neg[D.recargarNeg]; return cargarNegocio(D.recargarNeg); }
     if (D.v === 'general') { S.vista = 'general'; S.editando = null; S.aviso = ''; return pintar(); }
