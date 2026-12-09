@@ -149,14 +149,21 @@
     c.cms.forEach(function (cm) { var porCupo = (cm.cpen || 0) / (cm.cap || Math.max(cm.act.length, 1)); cm.de.forEach(function (x) { seat[x.id] = porCupo; }); });
     var lista = c.cli.map(function (x) {
       var monto = Number(x.p || 0) * (x.moneda === 'USD' ? tcv : 1), costo = (seat[x.id] || 0) * (x.ciclo_meses || 1);
-      return { x: x, monto: monto, gana: seat[x.id] == null ? null : monto - costo, f: x.vence ? String(x.vence).slice(0, 10) : '', noRen: !!x.dejo_de_renovar || x.estado === 'por_cerrar' };
+      return { org: o.id, x: x, monto: monto, gana: seat[x.id] == null ? null : monto - costo, f: x.vence ? String(x.vence).slice(0, 10) : '', noRen: !!x.dejo_de_renovar || x.estado === 'por_cerrar' };
     });
     return { c: c, lista: lista };
+  }
+  function botonesCobro(r) {
+    var x = r.x, b = function (k, t) { return '<button class="btn" style="padding:5px 10px" data-cobro="' + k + '" data-org="' + esc(r.org) + '" data-id="' + esc(x.id) + '" data-nom="' + esc(x.cliente || '') + '">' + t + '</button>'; }, h = '';
+    if (x.acceso_cerrado) h = b('reabrir', 'Reabrir');
+    else if (r.noRen || (x.dias != null && x.dias < 0)) h = b('avisar', 'Recordar cobro') + b('no_renovara', 'No renovará') + b('acceso_cerrado', 'Acceso cerrado');
+    else h = b('avisar', 'Recordar cobro') + b('no_renovara', 'No renovará');
+    return '<div style="flex:1 0 100%;display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + h + '</div>';
   }
   function filaCobro(r, m) {
     var x = r.x, dias = x.dias == null ? '' : x.dias === 0 ? 'vence hoy' : x.dias > 0 ? 'vence en ' + x.dias + ' d' : 'venció hace ' + Math.abs(x.dias) + ' d';
     return '<div class="row" style="flex-wrap:wrap"><div style="flex:1 1 240px"><b>' + esc(x.cliente || '—') + '</b><div class="peq">' + esc(x.plataforma || '') + ' · ' + esc(x.telefono || '') + ' · ' + esc(dias) + '</div><div class="mono peq" style="margin-top:4px">' + esc(x.correo || 'sin correo') + '</div></div>' +
-      '<div style="text-align:right"><b>' + m(r.monto) + '</b><div class="peq" style="color:' + (r.gana == null ? '#6f7a86' : r.gana < 0 ? '#f87171' : '#86efac') + '">' + (r.gana == null ? 'ganancia sin calcular' : 'gana ' + m(r.gana)) + '</div></div>' + (x.acceso_cerrado ? '<span class="pill">Acceso cerrado</span>' : x.dias != null && x.dias < 0 ? '<span class="pill" style="color:#f87171;border-color:#4a2424">Liberar</span>' : '') + '</div>';
+      '<div style="text-align:right"><b>' + m(r.monto) + '</b><div class="peq" style="color:' + (r.gana == null ? '#6f7a86' : r.gana < 0 ? '#f87171' : '#86efac') + '">' + (r.gana == null ? 'ganancia sin calcular' : 'gana ' + m(r.gana)) + '</div></div>' + (x.acceso_cerrado ? '<span class="pill">Acceso cerrado</span>' : x.dias != null && x.dias < 0 ? '<span class="pill" style="color:#f87171;border-color:#4a2424">Liberar</span>' : '') + botonesCobro(r) + '</div>';
   }
   function calendario(o, d, m) {
     var y = S.cal.y, mo = S.cal.m, hoy = hoyISO(), primero = new Date(y, mo, 1), dias = new Date(y, mo + 1, 0).getDate(), ini = (primero.getDay() + 6) % 7, porDia = {};
@@ -416,6 +423,7 @@
   }
 
   var gestIniciada = false;
+  function cargarGestionSilenciosa2() { pintar(); }
   async function cargarGestionSilenciosa() { var g = window.NX_G; if (!g || gestIniciada) return; gestIniciada = true; try { g.load(); for (var i = 0; i < 60; i++) { await new Promise(function (r) { setTimeout(r, 300); }); if (!g.get().gLoading && i > 1) break; } } catch (e) {} pintar(); }
   async function negociosFondo() { var ps = S.filas.filter(function (f) { return f.url && !S.neg[f.id]; }); await Promise.all(ps.map(function (f) { return llamar('/api/negocio', { empresa_id: f.id }).then(function (j) { S.neg[f.id] = j; }).catch(function () {}); })); pintar(); }
   async function guardarEmpresa(form) {
@@ -438,6 +446,12 @@
     if (D.cal != null && t.hasAttribute('data-cal')) { if (D.cal === '0') { S.cal.y = new Date().getFullYear(); S.cal.m = new Date().getMonth(); } else { S.cal.m += +D.cal; if (S.cal.m < 0) { S.cal.m = 11; S.cal.y--; } if (S.cal.m > 11) { S.cal.m = 0; S.cal.y++; } } S.cal.dia = null; return pintar(); }
     if (D.ftab) { var pt = D.ftab.split('|'); S.ftab[pt[1]] = pt[0]; S.cal.dia = null; return pintar(); }
     if (D.sub) { var fa = S.filas.filter(esAuto)[0]; if (!fa) return; S.sel = fa.id; S.vista = 'negocio'; S.sub = D.sub; S.subtab = 'cobros'; S.editando = null; S.aviso = ''; S.cal.dia = null; cargarGestionSilenciosa(); pintar(); window.scrollTo(0, 0); return; }
+    if (D.cobro) {
+      var txt = { avisar: 'Enviar recordatorio de cobro a', no_renovara: 'Sacar de Cobros y liberar el cupo de', acceso_cerrado: 'Marcar acceso cerrado a', reabrir: 'Reabrir el acceso de' }[D.cobro];
+      if (!window.confirm(txt + ' ' + (D.nom || 'este cliente') + '?')) return;
+      try { var msg = await window.NX_G.accion(D.org, D.cobro, D.id); await auditar('cobro_' + D.cobro, null, { nombre: D.nom }); aviso(msg); window.NX_G.load(); } catch (er) { aviso(er.message, true); }
+      pintar(); setTimeout(function () { cargarGestionSilenciosa2(); }, 2500); return;
+    }
     if (D.subtab) { S.subtab = D.subtab; return pintar(); }
     if (D.alerta) { return D.alerta === 'finanzas' ? (S.vista = 'finanzas', cargarGestion()) : ir('negocio', D.alerta); }
     if (D.recargarNeg) { delete S.neg[D.recargarNeg]; return cargarNegocio(D.recargarNeg); }
