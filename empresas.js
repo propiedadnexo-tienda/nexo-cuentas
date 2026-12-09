@@ -274,6 +274,67 @@
     pintar();
   }
 
+
+  /* ---------- «Por cobrar»: lista ordenada de pendientes con filtros y acciones ---------- */
+  function pcItems(o, g) {
+    var c = g.calc(o);
+    return c.cli.filter(function (x) { return x.estado === 'activa'; }).map(function (x) {
+      var d = x.dias == null ? 999 : x.dias;
+      return { id: x.id, n: x.cliente || '—', t: x.telefono || '', p: x.plataforma || 'Sin plataforma', c: x.correo || 'sin correo', v: x.vence ? String(x.vence).slice(0, 10) : '', m: Number(x.p || 0) * (x.moneda === 'USD' ? g.tcv : 1), d: d, cerrado: !!x.acceso_cerrado };
+    });
+  }
+  function pcCat(x) { return x.d < 0 ? 'venc' : x.d === 0 ? 'hoy' : x.d <= 7 ? 'sem' : 'mas'; }
+  function pcFila(x, g) {
+    var P = S.pc, col = x.d < 0 ? '#f87171' : x.d === 0 ? '#facc15' : x.d <= 7 ? '#38bdf8' : '#86efac';
+    var txt = x.d === 999 ? 'sin fecha' : x.d < 0 ? 'venció hace ' + (-x.d) + ' d' : x.d === 0 ? 'vence hoy' : 'vence en ' + x.d + ' d';
+    var b = function (k, t) { return '<button class="btn" style="padding:5px 10px" data-pca="' + k + '" data-id="' + esc(x.id) + '" data-nom="' + esc(x.n) + '">' + t + '</button>'; };
+    var acc = b('avisar', x.d < 0 ? 'Recordar cobro' : 'Recordar') + b('pagado', 'Pagó') + (x.d < 0 ? b('no_renovara', 'No renovará') : '');
+    return '<div class="row" style="flex-wrap:wrap"><input type="checkbox" data-pcs="' + esc(x.id) + '"' + (P.sel[x.id] ? ' checked' : '') + ' style="width:auto">' +
+      '<div style="flex:1 1 200px"><b>' + esc(x.n) + '</b> <span class="peq">' + esc(x.t) + '</span><div class="peq">' + esc(x.p) + ' · <span class="mono">' + esc(x.c) + '</span></div></div>' +
+      '<div style="text-align:right"><b>' + g.money(x.m) + '</b><div class="peq" style="color:' + col + '">' + txt + (x.v ? ' · ' + esc(x.v.slice(5)) : '') + '</div></div>' +
+      (P.hecho[x.id] ? '<span class="pill" style="color:#86efac">' + esc(P.hecho[x.id]) + '</span>' : '') + '<div style="display:flex;gap:6px;flex-wrap:wrap">' + acc + '</div></div>';
+  }
+  function pcGrupo(tit, punto, items, sub, g) {
+    var tot = items.reduce(function (s, x) { return s + x.m; }, 0);
+    return '<div class="card" style="padding:0;overflow:hidden"><div class="row" style="background:#0d1115;cursor:pointer" data-pcg="1"><span class="dot" style="background:' + punto + '"></span><b style="flex:1">' + esc(tit) + ' <span class="peq">· ' + items.length + '</span></b><span class="peq">' + esc(sub || '') + '</span><b>' + g.money(tot) + '</b></div><div class="pcb">' + items.map(function (x) { return pcFila(x, g); }).join('') + '</div></div>';
+  }
+  function vPorCobrar(o, g) {
+    if (!S.pc) S.pc = { modo: 'urg', f: 'todo', plat: '', q: '', sel: {}, hecho: {} };
+    var P = S.pc, all = pcItems(o, g), q = P.q.toLowerCase();
+    var L = all.filter(function (x) { return (P.f === 'todo' || pcCat(x) === P.f) && (!P.plat || x.p === P.plat) && (!q || (x.n + x.t + x.c).toLowerCase().indexOf(q) >= 0); });
+    var cat = { venc: [0, 0], hoy: [0, 0], sem: [0, 0], mas: [0, 0] }, tot = 0;
+    all.forEach(function (x) { cat[pcCat(x)][0]++; cat[pcCat(x)][1] += x.m; tot += x.m; });
+    var kd = [['todo', 'Por cobrar', all.length, tot, '', ''], ['venc', 'Vencidos', cat.venc[0], cat.venc[1], '#f87171', 'no pagaron: libera su cupo'], ['hoy', 'Vencen hoy', cat.hoy[0], cat.hoy[1], '#facc15', ''], ['sem', 'Próximos 7 días', cat.sem[0], cat.sem[1], '#38bdf8', ''], ['mas', 'Más adelante', cat.mas[0], cat.mas[1], '#86efac', '']];
+    var h = '<div class="g" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">' + kd.map(function (k) { return '<button class="card kpi" data-pcf="' + k[0] + '" style="text-align:left;cursor:pointer;' + (P.f === k[0] ? 'outline:2px solid #38bdf8' : '') + '"><span class="peq">' + k[1] + '</span><b style="color:' + (k[4] || '#eef1f4') + '">' + g.money(k[3]) + '</b><span class="peq">' + k[2] + ' cliente(s)' + (k[5] ? ' · ' + k[5] : '') + '</span></button>'; }).join('') + '</div>';
+    var plats = [''].concat(all.map(function (x) { return x.p; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort());
+    h += '<div class="card" style="gap:10px"><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="pc-q" type="search" value="' + esc(P.q) + '" placeholder="Buscar cliente, teléfono o correo…" style="flex:1 1 220px" autocomplete="off">' +
+      [['urg', 'Por urgencia'], ['cuenta', 'Por cuenta madre'], ['plat', 'Por plataforma']].map(function (m) { return '<button class="btn' + (P.modo === m[0] ? ' pri' : '') + '" data-pcm="' + m[0] + '">' + m[1] + '</button>'; }).join('') + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' + plats.map(function (p) { return '<button class="btn' + (P.plat === p ? ' pri' : '') + '" style="padding:4px 11px;border-radius:99px" data-pcp="' + esc(p) + '">' + (p ? esc(p) : 'Todas las plataformas') + '</button>'; }).join('') + '</div></div>';
+    if (!L.length) return h + '<div class="card mut">Nada con esos filtros.</div>';
+    if (P.modo === 'urg') {
+      [['venc', 'Vencidos · no pagaron', '#f87171', 'libera cupos'], ['hoy', 'Vencen hoy', '#facc15', ''], ['sem', 'Próximos 7 días', '#38bdf8', ''], ['mas', 'Más adelante', '#86efac', '']].forEach(function (gr) {
+        var it = L.filter(function (x) { return pcCat(x) === gr[0]; }).sort(function (a, b) { return a.d - b.d; }); if (it.length) h += pcGrupo(gr[1], gr[2], it, gr[3], g);
+      });
+    } else {
+      var key = P.modo === 'cuenta' ? 'c' : 'p', m = {}; L.forEach(function (x) { (m[x[key]] = m[x[key]] || []).push(x); });
+      Object.keys(m).sort().forEach(function (k) { var it = m[k].sort(function (a, b) { return a.d - b.d; }), v = it.filter(function (x) { return x.d < 0; }).length; h += pcGrupo(k, v ? '#facc15' : '#86efac', it, (P.modo === 'cuenta' ? 'cuenta madre · ' : '') + (v ? v + ' sin pagar' : 'al día'), g); });
+    }
+    var n = Object.keys(P.sel).filter(function (k) { return P.sel[k]; }).length;
+    if (n) h += '<div class="card" style="position:sticky;bottom:12px;flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap;border-color:#38bdf8"><b>' + n + '</b><span class="mut">seleccionados</span><span style="flex:1"></span><button class="btn pri" data-pcbulk="avisar">Recordar cobro a todos</button><button class="btn" data-pcbulk="limpiar">Quitar selección</button></div>';
+    return h;
+  }
+  async function pcAccion(kind, ids, nom) {
+    var o = subActual(), g = gest(), P = S.pc, ok = 0, fallos = [];
+    var txt = { avisar: 'Enviar recordatorio de cobro a', pagado: 'Registrar el pago de', no_renovara: 'Sacar de Cobros y liberar el cupo de' }[kind];
+    if (!window.confirm(txt + ' ' + (ids.length > 1 ? ids.length + ' clientes' : (nom || 'este cliente')) + '?')) return;
+    for (var i = 0; i < ids.length; i++) {
+      try { var msg = await window.NX_G.accion(o.id, kind, ids[i]); P.hecho[ids[i]] = kind === 'avisar' ? 'Recordatorio enviado' : kind === 'pagado' ? 'Pago registrado' : 'Salió de Cobros'; ok++; } catch (er) { fallos.push(er.message); if (/0288|0294|Falta aplicar/.test(er.message)) break; }
+    }
+    try { await auditar('cobro_' + kind, null, { cantidad: ok, empresa: o.nombre }); } catch (er) {}
+    P.sel = {}; aviso(ok + ' listo(s).' + (fallos.length ? ' ' + fallos.length + ' no: ' + fallos[0] : ''), !ok && fallos.length > 0);
+    window.NX_G.load(); pintar(); setTimeout(pintar, 2500);
+  }
+
   /* ---------- Sub-empresas dentro de NEXO AUTOMATIC ---------- */
   async function cargarPagos() {
     if (S.pagosCarga || !window.NX_G || !window.NX_G.pagos) return; S.pagosCarga = true;
@@ -327,12 +388,13 @@
     if (!S.cli) S.cli = { open: false, nombre: '', telefono: '', plat: '', correo: '', precio: '', ciclo: '1', pagado: false };
     var ing = 0, gas = 0, ingM = 0, gasM = 0;
     fd.movs.forEach(function (x) { var v = pen(x, g); if (x.tipo === 'ingreso') { ing += v; if (String(x.fecha).slice(0, 7) === ahora) ingM += v; } else if (x.tipo === 'gasto') { gas += v; if (String(x.fecha).slice(0, 7) === ahora) gasM += v; } });
-    var tabs = [['cobros', 'Cobros y cuentas'], ['finanzas', 'Finanzas propias'], ['movs', 'Movimientos · ' + fd.movs.length], ['pend', 'Por cobrar y pagar · ' + fd.pend.length]];
+    var tabs = [['cobros', 'Cobros y cuentas'], ['finanzas', 'Finanzas propias'], ['movs', 'Movimientos · ' + fd.movs.length], ['pend', 'Por cobrar · ' + pcItems(o, g).length]];
     var h = '<header><button class="btn" data-ir="' + f.id + '">← ' + esc(f.nombre) + '</button> <span class="mut" style="margin-left:8px">/</span> <h1 style="display:inline;margin-left:8px">' + esc(o.nombre) + '</h1><button class="btn pri" style="float:right" data-clio="1">+ Agregar cliente</button></header>' + (S.cli.open ? formCliente(o, g) : '') +
       '<div class="g g3">' + kpiH('Cobrado este mes', g.money(r.cobradoMes), r.hoyN + ' pago(s) hoy', 'ok') + kpiH('Ganancia del mes', g.money(r.gana), 'cobrado − costo de cupos cobrados', r.gana < 0 ? 'mal' : 'ok') + kpiH('Vencido sin pagar', g.money(r.c.T.deuda), r.c.morosos.length + ' cliente(s)', r.c.T.deuda ? 'mal' : 'ok') + '</div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap">' + tabs.map(function (t) { return '<button class="btn' + (tab === t[0] ? ' pri' : '') + '" data-subtab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
     if (tab === 'cobros') return h + bloqueEmpresaG(o, g);
     if (fd.vivo) h += '<div class="peq" style="color:#8b95a1">En vivo desde NEXO AUTOMATIC: se actualiza solo cada vez que entras o cada minuto. Si registras movimientos de esta empresa en NEXO Finance, aquí se muestran esos.</div>';
+    if (tab === 'pend') { var Pp = fd.pend.filter(function (x) { return x.lado === 'pagar' && fd.saldo(x) > 0 && !fd.vivo; }); return h + vPorCobrar(o, g) + (Pp.length ? '<div class="card" style="padding:0"><div class="row"><b>Por pagar</b></div>' + Pp.map(function (x) { return '<div class="row"><span style="flex:1">' + esc(x.contra || x.concepto) + '</span><span class="peq">vence ' + esc(String(x.vence).slice(0, 10)) + '</span><b>' + g.money(fd.saldo(x)) + '</b></div>'; }).join('') + '</div>' : ''); }
     if (!fd.fe) return h + '<div class="aviso"><b>Esta empresa aún no tiene finanzas propias en NEXO Finance.</b><br>Para ver sus ingresos y gastos, créala en NEXO Finance → Empresas y conéctala con «' + esc(o.nombre) + '».</div>';
     if (tab === 'finanzas') return h + '<div class="g g3">' + kpiH('Ingresos del mes', g.money(ingM), 'registrados en Finanzas', 'ok') + kpiH('Gastos del mes', g.money(gasM), '', gasM ? 'aviso' : '') + kpiH('Utilidad del mes', g.money(ingM - gasM), '', ingM - gasM < 0 ? 'mal' : 'ok') + kpiH('Ingresos totales', g.money(ing), '') + kpiH('Gastos totales', g.money(gas), '') + kpiH('Utilidad total', g.money(ing - gas), '', ing - gas < 0 ? 'mal' : 'ok') + '</div>';
     if (tab === 'movs') {
@@ -515,6 +577,11 @@
     if (D.cal != null && t.hasAttribute('data-cal')) { if (D.cal === '0') { S.cal.y = new Date().getFullYear(); S.cal.m = new Date().getMonth(); } else { S.cal.m += +D.cal; if (S.cal.m < 0) { S.cal.m = 11; S.cal.y--; } if (S.cal.m > 11) { S.cal.m = 0; S.cal.y++; } } S.cal.dia = null; return pintar(); }
     if (D.ftab) { var pt = D.ftab.split('|'); S.ftab[pt[1]] = pt[0]; S.cal.dia = null; return pintar(); }
     if (D.sub) { var fa = S.filas.filter(esAuto)[0]; if (!fa) return; S.sel = fa.id; S.vista = 'negocio'; S.sub = D.sub; S.subtab = 'cobros'; S.editando = null; S.aviso = ''; S.cal.dia = null; cargarGestionSilenciosa(); pintar(); window.scrollTo(0, 0); return; }
+    if (D.pcf) { S.pc.f = D.pcf; return pintar(); }
+    if (D.pcm) { S.pc.modo = D.pcm; return pintar(); }
+    if (D.pcp !== undefined && t.hasAttribute('data-pcp')) { S.pc.plat = D.pcp; return pintar(); }
+    if (D.pca) return pcAccion(D.pca, [D.id], D.nom);
+    if (D.pcbulk) { if (D.pcbulk === 'limpiar') { S.pc.sel = {}; return pintar(); } var ids = Object.keys(S.pc.sel).filter(function (k) { return S.pc.sel[k]; }); return ids.length ? pcAccion('avisar', ids) : undefined; }
     if (D.clio) { S.cli = S.cli || {}; S.cli.open = true; S.cli.msg = ''; return pintar(); }
     if (D.clix) { S.cli.open = false; return pintar(); }
     if (D.vch) {
@@ -584,6 +651,9 @@
     }
   });
 
+  root.addEventListener('click', function (ev) { var g = ev.target.closest('[data-pcg]'); if (g && !ev.target.closest('button')) { var bd = g.parentNode.querySelector('.pcb'); if (bd) bd.hidden = !bd.hidden; } });
+  root.addEventListener('change', function (ev) { var t = ev.target; if (t && t.getAttribute && t.hasAttribute('data-pcs')) { S.pc.sel[t.getAttribute('data-pcs')] = t.checked; pintar(); } });
+  root.addEventListener('input', function (ev) { var t = ev.target; if (t && t.id === 'pc-q') { S.pc.q = t.value; pintar(); var n = root.querySelector('#pc-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } } });
   root.addEventListener('change', function (ev) { var t = ev.target; if (t && t.getAttribute && t.getAttribute('data-clichg') === 'plat') { leerFormCli(t.form); S.cli.correo = ''; S.cli.msg = ''; pintar(); } });
   root.addEventListener('submit', async function (ev) {
     ev.preventDefault();
