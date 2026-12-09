@@ -141,17 +141,76 @@
     var max = Math.max.apply(null, dias.map(function (d) { return d.v; }).concat([1]));
     return '<div style="display:flex;align-items:flex-end;gap:6px;height:120px">' + dias.map(function (d) { return '<div title="' + esc(d.f + ': ' + money(d.v)) + '" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px"><div style="width:100%;border-radius:4px 4px 0 0;background:' + (d.v ? '#38bdf8' : '#1c2128') + ';height:' + Math.max(3, Math.round(d.v / max * 100)) + '%"></div><span class="peq" style="font-size:10px">' + d.f.slice(8) + '</span></div>'; }).join('') + '</div>';
   }
+  /* ---------- Vista de cobros como en NEXO AUTOMATIC: calendario, listas y cuentas con sus cupos ---------- */
+  S.cal = S.cal || { y: new Date().getFullYear(), m: new Date().getMonth(), dia: null }; S.ftab = S.ftab || {};
+  var MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+  function datosCobros(o, g) {
+    var c = g.calc(o), tcv = g.tcv, seat = {};
+    c.cms.forEach(function (cm) { var porCupo = (cm.cpen || 0) / (cm.cap || Math.max(cm.act.length, 1)); cm.de.forEach(function (x) { seat[x.id] = porCupo; }); });
+    var lista = c.cli.map(function (x) {
+      var monto = Number(x.p || 0) * (x.moneda === 'USD' ? tcv : 1), costo = (seat[x.id] || 0) * (x.ciclo_meses || 1);
+      return { x: x, monto: monto, gana: seat[x.id] == null ? null : monto - costo, f: x.vence ? String(x.vence).slice(0, 10) : '', noRen: !!x.dejo_de_renovar || x.estado === 'por_cerrar' };
+    });
+    return { c: c, lista: lista };
+  }
+  function filaCobro(r, m) {
+    var x = r.x, dias = x.dias == null ? '' : x.dias === 0 ? 'vence hoy' : x.dias > 0 ? 'vence en ' + x.dias + ' d' : 'venció hace ' + Math.abs(x.dias) + ' d';
+    return '<div class="row" style="flex-wrap:wrap"><div style="flex:1 1 240px"><b>' + esc(x.cliente || '—') + '</b><div class="peq">' + esc(x.plataforma || '') + ' · ' + esc(x.telefono || '') + ' · ' + esc(dias) + '</div><div class="mono peq" style="margin-top:4px">' + esc(x.correo || 'sin correo') + '</div></div>' +
+      '<div style="text-align:right"><b>' + m(r.monto) + '</b><div class="peq" style="color:' + (r.gana == null ? '#6f7a86' : r.gana < 0 ? '#f87171' : '#86efac') + '">' + (r.gana == null ? 'ganancia sin calcular' : 'gana ' + m(r.gana)) + '</div></div>' + (x.acceso_cerrado ? '<span class="pill">Acceso cerrado</span>' : x.dias != null && x.dias < 0 ? '<span class="pill" style="color:#f87171;border-color:#4a2424">Liberar</span>' : '') + '</div>';
+  }
+  function calendario(o, d, m) {
+    var y = S.cal.y, mo = S.cal.m, hoy = hoyISO(), primero = new Date(y, mo, 1), dias = new Date(y, mo + 1, 0).getDate(), ini = (primero.getDay() + 6) % 7, porDia = {};
+    d.lista.forEach(function (r) { if (r.f && r.x.estado !== 'cerrada' && r.f.slice(0, 7) === y + '-' + String(mo + 1).padStart(2, '0')) (porDia[r.f] = porDia[r.f] || []).push(r); });
+    var celdas = ''; for (var i = 0; i < ini; i++) celdas += '<div></div>';
+    for (var n = 1; n <= dias; n++) {
+      var f = y + '-' + String(mo + 1).padStart(2, '0') + '-' + String(n).padStart(2, '0'), L = porDia[f] || [], pas = f < hoy, sel = S.cal.dia === f;
+      var vivos = L.filter(function (r) { return !(r.noRen || (r.x.dias != null && r.x.dias < 0 && r.x.estado === 'activa')); }), no = L.length - vivos.length;
+      var monto = vivos.reduce(function (s, r) { return s + r.monto; }, 0), gana = vivos.reduce(function (s, r) { return s + (r.gana || 0); }, 0);
+      celdas += '<button data-dia="' + f + '" style="text-align:left;min-height:84px;padding:8px;border-radius:10px;border:1px solid ' + (sel ? '#38bdf8' : f === hoy ? '#3a6a8a' : '#1f262e') + ';background:#0d1115;color:#eef1f4;display:flex;flex-direction:column;gap:2px;overflow:hidden"><span class="peq" style="color:' + (f === hoy ? '#38bdf8' : '#8b95a1') + '">' + n + '</span>' +
+        (vivos.length ? '<b style="font-size:14px">' + m(monto) + '</b><span style="font-size:11px;color:#86efac">+' + m(gana) + '</span><span class="peq">' + vivos.length + ' cliente' + (vivos.length > 1 ? 's' : '') + '</span>' : '') +
+        (no ? '<span style="font-size:11px;font-weight:600;color:#f87171">' + no + (no > 1 ? ' no renovaron' : ' no renovó') + '</span>' : '') + '</button>';
+    }
+    var tot = d.lista.filter(function (r) { return r.f && r.f.slice(0, 7) === y + '-' + String(mo + 1).padStart(2, '0') && !r.noRen && r.x.estado === 'activa'; });
+    var porCobrar = tot.reduce(function (s, r) { return s + r.monto; }, 0), ganaT = tot.reduce(function (s, r) { return s + (r.gana || 0); }, 0);
+    return '<div class="card" style="gap:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div style="flex:1 1 260px"><h3>' + MESES[mo] + ' de ' + y + '</h3><div class="peq">Por cobrar <b style="color:#eef1f4">' + m(porCobrar) + '</b> en ' + tot.length + ' cobros · ganancia estimada <b style="color:#86efac">' + m(ganaT) + '</b>' + (porCobrar ? ' (margen ' + Math.round(ganaT / porCobrar * 100) + ' %)' : '') + '</div></div>' +
+      '<button class="btn" data-cal="-1">‹</button><button class="btn" data-cal="0">Hoy</button><button class="btn" data-cal="1">›</button></div>' +
+      '<div style="overflow-x:auto"><div style="min-width:640px"><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px">' + ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(function (t) { return '<div class="peq" style="text-align:center">' + t + '</div>'; }).join('') + '</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">' + celdas + '</div></div></div>' +
+      '<div class="peq">En cada día: lo que se cobra, la ganancia estimada (en verde) y cuántos clientes vencen. «No renovaron» son los que vencieron sin pago o dejaste de renovar: ahí liberas el cupo. Pulsa un día para ver quiénes son.</div></div>';
+  }
+  function listasCobros(o, d, m) {
+    var hoyS = hoyISO(), mesS = S.cal.y + '-' + String(S.cal.m + 1).padStart(2, '0'), L = d.lista, act = L.filter(function (r) { return r.x.estado === 'activa'; });
+    var T = {
+      prox: act.filter(function (r) { return !r.noRen && r.x.dias != null && r.x.dias >= 0 && r.x.dias <= 7; }).sort(function (a, b) { return a.x.dias - b.x.dias; }),
+      venc: act.filter(function (r) { return r.x.dias != null && r.x.dias < 0 && !r.x.acceso_cerrado; }).sort(function (a, b) { return a.x.dias - b.x.dias; }),
+      nopag: L.filter(function (r) { return r.noRen || (r.x.estado === 'activa' && r.x.dias != null && r.x.dias < 0); }),
+      mes: L.filter(function (r) { return r.f.slice(0, 7) === mesS; }).sort(function (a, b) { return a.f.localeCompare(b.f); })
+    };
+    var tab = S.ftab[o.id] || 'prox', titulo = { prox: 'Próximos 7 días', venc: 'Vencidos: liberar', nopag: 'No pagaron', mes: 'Todo ' + MESES[S.cal.m].toLowerCase() };
+    var lista, cab = '';
+    if (S.cal.dia) { lista = L.filter(function (r) { return r.f === S.cal.dia; }); tab = 'dia'; cab = '<div class="peq" style="padding:10px 16px">Día ' + esc(S.cal.dia) + ' · <button class="btn" data-dia="" style="padding:3px 8px">Quitar filtro</button></div>'; } else lista = T[tab];
+    return '<div class="card" style="padding:0"><div style="display:flex;gap:6px;flex-wrap:wrap;padding:12px 12px 0;border-bottom:1px solid #1f262e">' + ['prox', 'venc', 'nopag', 'mes'].map(function (k) { return '<button data-ftab="' + k + '|' + esc(o.id) + '" style="background:' + (tab === k ? '#1a2a40' : 'transparent') + ';color:' + (tab === k ? '#7cb7ff' : '#9aa4af') + ';border:0;border-radius:8px 8px 0 0;padding:9px 12px;font-size:13px;font-weight:600">' + titulo[k] + ' · ' + T[k].length + '</button>'; }).join('') + '</div>' + cab +
+      (lista.length ? lista.slice(0, 80).map(function (r) { return filaCobro(r, m); }).join('') + (lista.length > 80 ? '<div class="row peq">Se muestran 80 de ' + lista.length + '.</div>' : '') : '<div class="row mut">Nada en esta lista.</div>') + '</div>';
+  }
+  function cuentasCupos(o, d, m) {
+    var c = d.c, plats = {};
+    c.cms.forEach(function (x) { var k = x.plataforma || 'Sin plataforma'; plats[k] = plats[k] || { cuentas: 0, act: 0, libres: 0 }; plats[k].cuentas++; plats[k].act += x.act.length; plats[k].libres += x.libres; });
+    var chips = Object.keys(plats).map(function (k) { return '<span class="pill" style="padding:6px 12px;color:#eef1f4">' + esc(k) + ' · ' + plats[k].act + ' clientes · ' + plats[k].libres + ' libres</span>'; }).join('');
+    var cuentas = c.cms.map(function (x) {
+      var cap = x.cap || 0, usados = x.act.length, pct = cap ? Math.min(100, Math.round(usados / cap * 100)) : 0, col = x.deben ? '#facc15' : '#86efac', exceso = cap && usados > cap;
+      return '<details style="border:1px solid #1f262e;border-radius:10px;background:#0d1115"><summary style="cursor:pointer;padding:12px 14px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;list-style:none"><span class="mono" style="flex:1 1 220px">' + esc(x.correo || 'sin correo') + ' <span class="peq">· ' + esc(x.plataforma || '') + '</span></span>' +
+        '<span style="font-size:13px;color:' + (exceso ? '#f87171' : '#eef1f4') + '">' + usados + (cap ? ' de ' + cap + ' · quedan ' + Math.max(0, cap - usados) : ' clientes') + '</span>' + (x.deben ? '<span class="pill" style="color:#facc15">' + x.deben + ' sin pagar</span>' : '') + '<span class="peq">' + (x.cpen == null ? 'sin costo' : 'costo ' + m(x.cpen)) + '</span>' +
+        (cap ? '<div style="flex:1 0 100%;height:6px;background:#1c2128;border-radius:99px;overflow:hidden"><div style="width:' + pct + '%;height:100%;background:' + (exceso ? '#f87171' : col) + '"></div></div>' : '') + '</summary>' +
+        x.de.map(function (cl) { var dd = cl.dias; return '<div class="row" style="padding:8px 14px"><span style="flex:1">' + esc(cl.cliente) + ' <span class="peq">' + esc(cl.telefono || '') + '</span></span><span class="peq">vence ' + esc(cl.vence ? String(cl.vence).slice(0, 10) : '—') + '</span>' + (dd != null && dd < 0 ? '<span class="pill" style="color:#f87171;border-color:#4a2424">No pagó</span>' : '') + '</div>'; }).join('') + '</details>';
+    }).join('');
+    return '<div class="card" style="gap:12px"><div><h3>Cuentas y cuántos clientes tiene cada una</h3><div class="peq">Reparte los clientes para no pasar el límite de cada cuenta. En amarillo, las que tienen clientes sin pagar.</div></div><div style="display:flex;gap:8px;flex-wrap:wrap">' + chips + '</div><div style="display:grid;gap:8px">' + (cuentas || '<div class="mut">Sin cuentas.</div>') + '</div>' + (c.sueltos.length ? '<div class="msg bad">' + c.sueltos.length + ' cliente(s) sin cuenta asignada: ' + esc(c.sueltos.slice(0, 5).map(function (x) { return x.cliente; }).join(', ')) + '</div>' : '') + '</div>';
+  }
   function bloqueEmpresaG(o, g) {
-    var r = resumenG(o, g), c = r.c, m = g.money, h = '<div class="card" style="gap:16px"><div style="display:flex;align-items:center;gap:10px"><h1 style="font-size:22px">' + esc(o.nombre) + '</h1><span class="peq">gestión de NEXO AUTOMATIC</span></div>' +
-      '<div class="g g3">' + kpiH('Clientes activos', String(c.activos.length), 'pagando o por vencer') + kpiH('Cuentas por liberar', String(c.morosos.length + c.porCerrar.length), c.morosos.length + ' no pagaron · ' + c.porCerrar.length + ' por cerrar', c.morosos.length ? 'mal' : 'ok') + kpiH('Dinero que nos deben', m(c.T.deuda), c.morosos.length + ' clientes vencidos', c.T.deuda ? 'mal' : 'ok') +
-      kpiH('Cobrado este mes', m(r.cobradoMes), 'pagos registrados en el mes', 'ok') + kpiH('Ingreso de hoy', m(r.hoyM), r.hoyN + ' pago(s) hoy') + kpiH('Ganancia del mes', m(r.gana), 'cobrado − costo de cuentas madre', r.gana < 0 ? 'mal' : 'ok') + '</div>' +
-      '<div><h3 style="margin-bottom:10px">Ingresos por día (últimos 14 días)</h3>' + barras(r.dias, m) + '</div>' +
-      '<div><h3 style="margin-bottom:6px">Liberar estas cuentas: clientes que no pagaron</h3><p class="peq" style="margin:0 0 8px">Ciérrales el acceso en la cuenta de la plataforma. Así recuperas el cupo y dejas de pagar por él.</p>' + tablaH(['Cliente', 'Teléfono', 'Plataforma', 'Cuenta (correo)', 'Días vencido', 'Venció', 'Último aviso', 'Acceso'],
-        c.morosos.map(function (x) { return [x.cliente, x.telefono, x.plataforma, x.correo, Math.abs(x.dias), x.vence ? String(x.vence).slice(0, 10) : '', x.ultimo_aviso ? x.ultimo_aviso.estado : 'sin aviso', x.acceso_cerrado ? 'Cerrado' : 'Abierto']; }), 'Nadie debe nada. No hay cuentas por liberar.') + '</div>' +
-      (c.porCerrar.length ? '<div><h3 style="margin-bottom:6px">Por cerrar</h3>' + tablaH(['Cliente', 'Teléfono', 'Plataforma', 'Cuenta (correo)', 'Vence'], c.porCerrar.map(function (x) { return [x.cliente, x.telefono, x.plataforma, x.correo, x.vence ? String(x.vence).slice(0, 10) : '']; })) + '</div>' : '') +
-      '<div><h3 style="margin-bottom:6px">Cuentas madre y sus cupos</h3>' + tablaH(['Plataforma', 'Cuenta', 'Cupos usados', 'Libres', 'Deben', 'Costo', 'Ganancia'],
-        c.cms.map(function (x) { return [x.plataforma, x.correo, x.act.length + (x.cap ? ' / ' + x.cap : ''), x.libres, x.deben, x.cpen == null ? '—' : m(x.cpen), x.gana == null ? '—' : m(x.gana)]; }), 'Sin cuentas madre.') + '</div></div>';
-    return h;
+    var r = resumenG(o, g), d = datosCobros(o, g), c = r.c, m = g.money, inv = c.T.costo, mesS = hoyISO().slice(0, 7);
+    var porLiberar = c.morosos.length + c.porCerrar.length;
+    return '<div class="card" style="gap:16px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="font-size:22px">' + esc(o.nombre) + '</h1><span class="peq">gestión de NEXO AUTOMATIC</span></div>' +
+      '<div class="g g3">' + kpiH('Inversión mensual', m(inv), 'costo de las cuentas madre') + kpiH('Cobrado este mes', m(r.cobradoMes), r.hoyN + ' pago(s) hoy · ' + m(r.hoyM), 'ok') + kpiH('Ganancia del mes', m(r.gana), inv ? 'retorno ' + Math.round(r.gana / inv * 100) + ' % sobre lo invertido' : 'cobrado − inversión', r.gana < 0 ? 'mal' : 'ok') + kpiH('Clientes activos', String(c.activos.length), c.T.libres + ' cupos libres') + kpiH('Cuentas por liberar', String(porLiberar), c.morosos.length + ' no pagaron · ' + c.porCerrar.length + ' por cerrar', porLiberar ? 'mal' : 'ok') + kpiH('Vencido sin pagar', m(c.T.deuda), c.morosos.length + ' cliente(s)', c.T.deuda ? 'mal' : 'ok') + '</div></div>' +
+      calendario(o, d, m) + listasCobros(o, d, m) + cuentasCupos(o, d, m) +
+      '<div class="card"><h3>Ingresos por día (últimos 14 días)</h3>' + barras(r.dias, m) + '</div>';
   }
   async function cargarGestion() {
     var g = window.NX_G; if (!g) return;
@@ -165,7 +224,7 @@
     if (!g || !g.G || !Array.isArray(g.G.empresas)) return h + '<div class="aviso"><b>NEXO AUTOMATIC no está conectado.</b><br>' + (g && g.gErr ? esc(g.gErr) + '<br>' : '') + 'Entra a NEXO Finance → Administración y pega el código de tu cuenta de NEXO AUTOMATIC. Después vuelve aquí.</div>';
     var tot = { act: 0, mor: 0, deuda: 0, mes: 0, hoy: 0, gana: 0 }, ems = g.G.empresas.filter(function (o) { return o.clientes; });
     ems.forEach(function (o) { var r = resumenG(o, g); tot.act += r.c.activos.length; tot.mor += r.c.morosos.length; tot.deuda += r.c.T.deuda; tot.mes += r.cobradoMes; tot.hoy += r.hoyM; tot.gana += r.gana; });
-    h += '<div class="g g3">' + kpiH('Clientes activos', String(tot.act), ems.length + ' empresas') + kpiH('Cuentas por liberar', String(tot.mor), 'clientes que no pagaron', tot.mor ? 'mal' : 'ok') + kpiH('Nos deben', g.money(tot.deuda), '', tot.deuda ? 'mal' : 'ok') + kpiH('Cobrado este mes', g.money(tot.mes), '', 'ok') + kpiH('Ingreso de hoy', g.money(tot.hoy), '') + kpiH('Ganancia del mes', g.money(tot.gana), 'cobrado − costos', tot.gana < 0 ? 'mal' : 'ok') + '</div>';
+    h += '<div class="g g3">' + kpiH('Clientes activos', String(tot.act), ems.length + ' empresas') + kpiH('Cuentas por liberar', String(tot.mor), 'clientes que no pagaron', tot.mor ? 'mal' : 'ok') + kpiH('Vencido sin pagar', g.money(tot.deuda), 'clientes que no pagaron', tot.deuda ? 'mal' : 'ok') + kpiH('Cobrado este mes', g.money(tot.mes), '', 'ok') + kpiH('Ingreso de hoy', g.money(tot.hoy), '') + kpiH('Ganancia del mes', g.money(tot.gana), 'cobrado − costos', tot.gana < 0 ? 'mal' : 'ok') + '</div>';
     return h + ems.map(function (o) { return bloqueEmpresaG(o, g); }).join('');
   }
   async function cargarNegocio(id) {
@@ -334,6 +393,9 @@
     var t = ev.target.closest('button'); if (!t) return;
     var D = t.dataset;
     if (D.v === 'finanzas') { S.vista = 'finanzas'; S.editando = null; S.aviso = ''; return cargarGestion(); }
+    if (D.dia != null && D.dia !== undefined && t.hasAttribute('data-dia')) { S.cal.dia = D.dia || null; return pintar(); }
+    if (D.cal != null && t.hasAttribute('data-cal')) { if (D.cal === '0') { S.cal.y = new Date().getFullYear(); S.cal.m = new Date().getMonth(); } else { S.cal.m += +D.cal; if (S.cal.m < 0) { S.cal.m = 11; S.cal.y--; } if (S.cal.m > 11) { S.cal.m = 0; S.cal.y++; } } S.cal.dia = null; return pintar(); }
+    if (D.ftab) { var pt = D.ftab.split('|'); S.ftab[pt[1]] = pt[0]; S.cal.dia = null; return pintar(); }
     if (D.alerta) { return D.alerta === 'finanzas' ? (S.vista = 'finanzas', cargarGestion()) : ir('negocio', D.alerta); }
     if (D.recargarNeg) { delete S.neg[D.recargarNeg]; return cargarNegocio(D.recargarNeg); }
     if (D.v === 'general') { S.vista = 'general'; S.editando = null; S.aviso = ''; return pintar(); }
