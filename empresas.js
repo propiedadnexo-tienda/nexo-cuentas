@@ -292,6 +292,7 @@
     var out = h;
     if (j.alertas && j.alertas.length) out += '<div class="card"><h3>Alertas</h3>' + j.alertas.map(function (a) { var c = a.nivel === 'mal' ? '#f87171' : a.nivel === 'aviso' ? '#facc15' : '#38bdf8'; return '<div style="display:flex;gap:10px"><span class="dot" style="background:' + c + ';margin-top:6px"></span><span>' + esc(a.texto) + '</span></div>'; }).join('') + '</div>';
     out += '<div class="g g3">' + (j.kpis || []).map(function (k) { return kpiH(k.t, k.v, k.n, k.tono === 'ok' ? 'ok' : k.tono === 'aviso' ? 'aviso' : k.tono === 'mal' ? 'mal' : ''); }).join('') + '</div>';
+    if (j.vouchers && j.vouchers.length) out += '<div class="card" style="padding:0"><div style="padding:14px 16px;border-bottom:1px solid #1f262e"><h3>Aprobar vouchers · ' + j.vouchers.length + '</h3></div>' + j.vouchers.map(function (v) { var b = function (k, t, c) { return '<button class="btn' + (c || '') + '" style="padding:5px 10px" data-vch="' + k + '" data-emp="' + f.id + '" data-id="' + esc(v.id) + '" data-nom="' + esc(v.cliente) + '">' + t + '</button>'; }; return '<div class="row" style="flex-wrap:wrap"><div style="flex:1 1 220px"><b>' + esc(v.cliente) + '</b><div class="peq">' + esc(v.concepto) + ' · ' + esc(v.metodo) + ' · ' + esc(v.fecha) + '</div></div><b>' + esc(v.monto) + '</b><div style="display:flex;gap:6px;flex-wrap:wrap">' + b('voucher', 'Ver voucher') + b('aprobar', 'Aprobar', ' pri') + b('rechazar', 'Rechazar') + '</div></div>'; }).join('') + '</div>';
     (j.secciones || []).forEach(function (sec) { out += '<div class="card" style="padding:0"><div style="padding:14px 16px;border-bottom:1px solid #1f262e"><h3>' + esc(sec.titulo) + ' <span class="peq">· ' + sec.filas.length + '</span></h3></div>' + tablaH(sec.columnas, sec.filas, 'Sin datos.') + '</div>'; });
     if (j.cuentasPago && j.cuentasPago.length) out += '<div class="card"><h3>Mis cuentas de pago</h3>' + j.cuentasPago.map(function (p) { return '<div style="display:flex;gap:10px"><span class="mut" style="flex:0 0 110px">' + esc(p.etiqueta) + '</span><span class="mono">' + esc(p.valor) + '</span></div>'; }).join('') + '</div>';
     return out;
@@ -446,6 +447,12 @@
     if (D.cal != null && t.hasAttribute('data-cal')) { if (D.cal === '0') { S.cal.y = new Date().getFullYear(); S.cal.m = new Date().getMonth(); } else { S.cal.m += +D.cal; if (S.cal.m < 0) { S.cal.m = 11; S.cal.y--; } if (S.cal.m > 11) { S.cal.m = 0; S.cal.y++; } } S.cal.dia = null; return pintar(); }
     if (D.ftab) { var pt = D.ftab.split('|'); S.ftab[pt[1]] = pt[0]; S.cal.dia = null; return pintar(); }
     if (D.sub) { var fa = S.filas.filter(esAuto)[0]; if (!fa) return; S.sel = fa.id; S.vista = 'negocio'; S.sub = D.sub; S.subtab = 'cobros'; S.editando = null; S.aviso = ''; S.cal.dia = null; cargarGestionSilenciosa(); pintar(); window.scrollTo(0, 0); return; }
+    if (D.vch) {
+      if (D.vch === 'voucher') { var w = window.open('', '_blank'); try { var jv = await llamar('/api/negocio-accion', { empresa_id: D.emp, accion: 'voucher', cobro: D.id }); if (jv.url && w) w.location = jv.url; else { if (w) w.close(); aviso(jv.error || 'No se pudo abrir el voucher.', true); pintar(); } } catch (er) { if (w) w.close(); aviso(er.message, true); pintar(); } return; }
+      var nota = ''; if (D.vch === 'rechazar') { nota = window.prompt('Motivo del rechazo (se guarda en el cobro):', '') || ''; } 
+      if (!window.confirm((D.vch === 'aprobar' ? 'Aprobar' : 'Rechazar') + ' el voucher de ' + (D.nom || 'este cliente') + '?')) return;
+      try { var ja = await llamar('/api/negocio-accion', { empresa_id: D.emp, accion: D.vch, cobro: D.id, nota: nota }); if (ja.error) throw new Error(ja.error); aviso(ja.mensaje || 'Listo.'); delete S.neg[D.emp]; await cargarNegocio(D.emp); } catch (er) { aviso(er.message, true); pintar(); } return;
+    }
     if (D.cobro) {
       var txt = { avisar: 'Enviar recordatorio de cobro a', no_renovara: 'Sacar de Cobros y liberar el cupo de', acceso_cerrado: 'Marcar acceso cerrado a', reabrir: 'Reabrir el acceso de' }[D.cobro];
       if (!window.confirm(txt + ' ' + (D.nom || 'este cliente') + '?')) return;
