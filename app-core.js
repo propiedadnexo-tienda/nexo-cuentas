@@ -1050,5 +1050,7 @@ $('v-administracion').addEventListener('click',ev=>{
  if(b.dataset.bill){billTab=b.dataset.bill;gChk.clear();gAsk=null;tableState={};renderAdmin()}
 });
 
+/* NEXO Admin lee la gestión ya cargada (solo lectura). */
+window.NX_G={get:()=>({G,gConn,gErr,gLoading,calc:gCalc,money,tcv:tc()}),load:()=>loadGestion(true)};
 G_INIT=true;render();
 }
