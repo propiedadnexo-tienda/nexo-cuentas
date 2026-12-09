@@ -258,7 +258,16 @@
   function subActual() { return subsG().filter(function (o) { return o.id === S.sub; })[0] || null; }
   function finDe(o, g) {
     var F = g.fin || { empresas: [], movs: [], pend: [] }, fe = F.empresas.filter(function (x) { return x.src === o.id; })[0] || F.empresas.filter(function (x) { return normN(x.nombre) === normN(o.nombre); })[0];
-    return { fe: fe || null, movs: fe ? F.movs.filter(function (x) { return x.empresa === fe.id; }) : [], pend: fe ? F.pend.filter(function (x) { return x.empresa === fe.id; }) : [], saldo: F.saldo };
+    var mv = fe ? F.movs.filter(function (x) { return x.empresa === fe.id; }) : [], pd = fe ? F.pend.filter(function (x) { return x.empresa === fe.id; }) : [], vivo = false;
+    if (!mv.length && !pd.length) {
+      // Sin registros en NEXO Finance: se arma en vivo con lo que dice NEXO AUTOMATIC (cobros pagados y clientes por cobrar).
+      vivo = true; var c = g.calc(o);
+      mv = (o.cobros || []).filter(function (x) { return x.pagado_el; }).map(function (x) { return { tipo: 'ingreso', monto: Number(x.monto || 0), moneda: x.moneda === 'USD' ? 'USD' : 'PEN', fecha: String(x.pagado_el).slice(0, 10), categoria: x.concepto || 'Cobro', nota: x.cliente || '' }; });
+      if (c.T.costo) mv.push({ tipo: 'gasto', monto: c.T.costo, moneda: 'PEN', fecha: hoyISO(), categoria: 'Cuentas madre (costo mensual)', nota: 'inversión del mes' });
+      pd = c.cli.filter(function (x) { return x.estado !== 'cerrada'; }).map(function (x) { return { lado: 'cobrar', contra: x.cliente, concepto: x.plataforma || '', total: Number(x.p || 0), moneda: x.moneda === 'USD' ? 'USD' : 'PEN', vence: x.vence ? String(x.vence).slice(0, 10) : hoyISO(), pagos: [] }; });
+      return { fe: fe || { id: 'vivo' }, movs: mv, pend: pd, saldo: function (p) { return p.total; }, vivo: true };
+    }
+    return { fe: fe || null, movs: mv, pend: pd, saldo: F.saldo, vivo: vivo };
   }
   function pen(x, g) { return Number(x.monto || 0) * (x.moneda === 'USD' ? g.tcv : 1); }
   function tarjetaSub(o, g) {
@@ -283,6 +292,7 @@
       '<div class="g g3">' + kpiH('Cobrado este mes', g.money(r.cobradoMes), r.hoyN + ' pago(s) hoy', 'ok') + kpiH('Ganancia del mes', g.money(r.gana), 'cobrado − inversión', r.gana < 0 ? 'mal' : 'ok') + kpiH('Vencido sin pagar', g.money(r.c.T.deuda), r.c.morosos.length + ' cliente(s)', r.c.T.deuda ? 'mal' : 'ok') + '</div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap">' + tabs.map(function (t) { return '<button class="btn' + (tab === t[0] ? ' pri' : '') + '" data-subtab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
     if (tab === 'cobros') return h + bloqueEmpresaG(o, g);
+    if (fd.vivo) h += '<div class="peq" style="color:#8b95a1">En vivo desde NEXO AUTOMATIC: se actualiza solo cada vez que entras o cada minuto. Si registras movimientos de esta empresa en NEXO Finance, aquí se muestran esos.</div>';
     if (!fd.fe) return h + '<div class="aviso"><b>Esta empresa aún no tiene finanzas propias en NEXO Finance.</b><br>Para ver sus ingresos y gastos, créala en NEXO Finance → Empresas y conéctala con «' + esc(o.nombre) + '».</div>';
     if (tab === 'finanzas') return h + '<div class="g g3">' + kpiH('Ingresos del mes', g.money(ingM), 'registrados en Finanzas', 'ok') + kpiH('Gastos del mes', g.money(gasM), '', gasM ? 'aviso' : '') + kpiH('Utilidad del mes', g.money(ingM - gasM), '', ingM - gasM < 0 ? 'mal' : 'ok') + kpiH('Ingresos totales', g.money(ing), '') + kpiH('Gastos totales', g.money(gas), '') + kpiH('Utilidad total', g.money(ing - gas), '', ing - gas < 0 ? 'mal' : 'ok') + '</div>';
     if (tab === 'movs') {
