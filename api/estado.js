@@ -40,11 +40,13 @@ module.exports = async (req, res) => {
   try {
     const u = await fetch(SB_URL + '/auth/v1/user', { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + token } });
     if (!u.ok) return res.status(401).json({ error: 'Sesión no válida' });
-    const q = await fetch(SB_URL + '/rest/v1/nx_empresas?select=id,nombre,url', { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + token } });
+    const q = await fetch(SB_URL + '/rest/v1/nx_empresas?select=id,nombre,url,supabase_ref', { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + token } });
     if (!q.ok) return res.status(502).json({ error: 'No se pudo leer el registro' });
     const filas = await q.json();
     const resultados = await Promise.all(filas.map(revisar));
-    return res.status(200).json({ revisado: new Date().toISOString(), resultados });
+    const integraciones = { github: !!process.env.GITHUB_TOKEN, vercel: !!process.env.VERCEL_TOKEN, datos: {} };
+    filas.forEach(f => { if (f.supabase_ref) integraciones.datos[f.id] = !!process.env['SB_KEY_' + f.supabase_ref.toUpperCase()]; });
+    return res.status(200).json({ revisado: new Date().toISOString(), resultados, integraciones });
   } catch (err) {
     return res.status(500).json({ error: 'Error al revisar' });
   }
