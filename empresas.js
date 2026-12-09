@@ -109,10 +109,12 @@
   function esc2(x) { return esc(x); }
   function hoyISO() { return new Date().toISOString().slice(0, 10); }
   function resumenG(o, g) {
-    var c = g.calc(o), hoy = hoyISO(), mes = hoy.slice(0, 7), dia = {}, cobradoMes = 0, hoyN = 0, hoyM = 0;
-    (o.cobros || []).forEach(function (x) { if (!x.pagado_el) return; var f = String(x.pagado_el).slice(0, 10), m = Number(x.monto || 0) * (x.moneda === 'USD' ? g.tcv : 1); dia[f] = (dia[f] || 0) + m; if (f.slice(0, 7) === mes) cobradoMes += m; if (f === hoy) { hoyN++; hoyM += m; } });
+    var c = g.calc(o), hoy = hoyISO(), mes = hoy.slice(0, 7), dia = {}, cobradoMes = 0, hoyN = 0, hoyM = 0, nMes = 0;
+    (o.cobros || []).forEach(function (x) { if (!x.pagado_el) return; var f = String(x.pagado_el).slice(0, 10), m = Number(x.monto || 0) * (x.moneda === 'USD' ? g.tcv : 1); dia[f] = (dia[f] || 0) + m; if (f.slice(0, 7) === mes) { cobradoMes += m; nMes++; } if (f === hoy) { hoyN++; hoyM += m; } });
     var dias = []; for (var i = 13; i >= 0; i--) { var d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10); dias.push({ f: d, v: dia[d] || 0 }); }
-    return { c: c, dias: dias, cobradoMes: cobradoMes, hoyN: hoyN, hoyM: hoyM, gana: c.T.cobrado - c.T.costo };
+    // Ganancia justa: lo cobrado menos el costo SOLO de los cupos ya cobrados (costo de cuentas madre ÷ cupos).
+    var cap = c.cms.reduce(function (s, cm) { return s + (cm.cap || cm.act.length); }, 0), costoCupo = cap ? c.T.costo / cap : 0;
+    return { c: c, dias: dias, cobradoMes: cobradoMes, hoyN: hoyN, hoyM: hoyM, nMes: nMes, costoMes: costoCupo * nMes, gana: cobradoMes - costoCupo * nMes };
   }
   function alertasGlobales() {
     var out = [], g = gest();
@@ -215,7 +217,7 @@
     var r = resumenG(o, g), d = datosCobros(o, g), c = r.c, m = g.money, inv = c.T.costo, mesS = hoyISO().slice(0, 7);
     var porLiberar = c.morosos.length + c.porCerrar.length;
     return '<div class="card" style="gap:16px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h1 style="font-size:22px">' + esc(o.nombre) + '</h1><span class="peq">gestión de NEXO AUTOMATIC</span></div>' +
-      '<div class="g g3">' + kpiH('Inversión mensual', m(inv), 'costo de las cuentas madre') + kpiH('Cobrado este mes', m(r.cobradoMes), r.hoyN + ' pago(s) hoy · ' + m(r.hoyM), 'ok') + kpiH('Ganancia del mes', m(r.gana), inv ? 'retorno ' + Math.round(r.gana / inv * 100) + ' % sobre lo invertido' : 'cobrado − inversión', r.gana < 0 ? 'mal' : 'ok') + kpiH('Clientes activos', String(c.activos.length), c.T.libres + ' cupos libres') + kpiH('Cuentas por liberar', String(porLiberar), c.morosos.length + ' no pagaron · ' + c.porCerrar.length + ' por cerrar', porLiberar ? 'mal' : 'ok') + kpiH('Vencido sin pagar', m(c.T.deuda), c.morosos.length + ' cliente(s)', c.T.deuda ? 'mal' : 'ok') + '</div></div>' +
+      '<div class="g g3">' + kpiH('Inversión mensual', m(inv), 'costo de las cuentas madre') + kpiH('Cobrado este mes', m(r.cobradoMes), r.hoyN + ' pago(s) hoy · ' + m(r.hoyM), 'ok') + kpiH('Ganancia del mes', m(r.gana), r.nMes ? 'cobrado − costo de los ' + r.nMes + ' cupo(s) cobrados' : 'aún sin cobros este mes', r.gana < 0 ? 'mal' : 'ok') + kpiH('Clientes activos', String(c.activos.length), c.T.libres + ' cupos libres') + kpiH('Cuentas por liberar', String(porLiberar), c.morosos.length + ' no pagaron · ' + c.porCerrar.length + ' por cerrar', porLiberar ? 'mal' : 'ok') + kpiH('Vencido sin pagar', m(c.T.deuda), c.morosos.length + ' cliente(s)', c.T.deuda ? 'mal' : 'ok') + '</div></div>' +
       calendario(o, d, m) + listasCobros(o, d, m) + cuentasCupos(o, d, m) +
       '<div class="card"><h3>Ingresos por día (últimos 14 días)</h3>' + barras(r.dias, m) + '</div>';
   }
@@ -231,7 +233,7 @@
     if (!g || !g.G || !Array.isArray(g.G.empresas)) return h + '<div class="aviso"><b>NEXO AUTOMATIC no está conectado.</b><br>' + (g && g.gErr ? esc(g.gErr) + '<br>' : '') + 'Entra a NEXO Finance → Administración y pega el código de tu cuenta de NEXO AUTOMATIC. Después vuelve aquí.</div>';
     var tot = { act: 0, mor: 0, deuda: 0, mes: 0, hoy: 0, gana: 0 }, ems = g.G.empresas.filter(function (o) { return o.clientes; });
     ems.forEach(function (o) { var r = resumenG(o, g); tot.act += r.c.activos.length; tot.mor += r.c.morosos.length; tot.deuda += r.c.T.deuda; tot.mes += r.cobradoMes; tot.hoy += r.hoyM; tot.gana += r.gana; });
-    h += '<div class="g g3">' + kpiH('Clientes activos', String(tot.act), ems.length + ' empresas') + kpiH('Cuentas por liberar', String(tot.mor), 'clientes que no pagaron', tot.mor ? 'mal' : 'ok') + kpiH('Vencido sin pagar', g.money(tot.deuda), 'clientes que no pagaron', tot.deuda ? 'mal' : 'ok') + kpiH('Cobrado este mes', g.money(tot.mes), '', 'ok') + kpiH('Ingreso de hoy', g.money(tot.hoy), '') + kpiH('Ganancia del mes', g.money(tot.gana), 'cobrado − costos', tot.gana < 0 ? 'mal' : 'ok') + '</div>';
+    h += '<div class="g g3">' + kpiH('Clientes activos', String(tot.act), ems.length + ' empresas') + kpiH('Cuentas por liberar', String(tot.mor), 'clientes que no pagaron', tot.mor ? 'mal' : 'ok') + kpiH('Vencido sin pagar', g.money(tot.deuda), 'clientes que no pagaron', tot.deuda ? 'mal' : 'ok') + kpiH('Cobrado este mes', g.money(tot.mes), '', 'ok') + kpiH('Ingreso de hoy', g.money(tot.hoy), '') + kpiH('Ganancia del mes', g.money(tot.gana), 'cobrado − costo de cupos cobrados', tot.gana < 0 ? 'mal' : 'ok') + '</div>';
     return h + ems.map(function (o) { return bloqueEmpresaG(o, g); }).join('');
   }
 
@@ -289,7 +291,7 @@
     fd.movs.forEach(function (x) { var v = pen(x, g); if (x.tipo === 'ingreso') { ing += v; if (String(x.fecha).slice(0, 7) === ahora) ingM += v; } else if (x.tipo === 'gasto') { gas += v; if (String(x.fecha).slice(0, 7) === ahora) gasM += v; } });
     var tabs = [['cobros', 'Cobros y cuentas'], ['finanzas', 'Finanzas propias'], ['movs', 'Movimientos · ' + fd.movs.length], ['pend', 'Por cobrar y pagar · ' + fd.pend.length]];
     var h = '<header><button class="btn" data-ir="' + f.id + '">← ' + esc(f.nombre) + '</button> <span class="mut" style="margin-left:8px">/</span> <h1 style="display:inline;margin-left:8px">' + esc(o.nombre) + '</h1></header>' +
-      '<div class="g g3">' + kpiH('Cobrado este mes', g.money(r.cobradoMes), r.hoyN + ' pago(s) hoy', 'ok') + kpiH('Ganancia del mes', g.money(r.gana), 'cobrado − inversión', r.gana < 0 ? 'mal' : 'ok') + kpiH('Vencido sin pagar', g.money(r.c.T.deuda), r.c.morosos.length + ' cliente(s)', r.c.T.deuda ? 'mal' : 'ok') + '</div>' +
+      '<div class="g g3">' + kpiH('Cobrado este mes', g.money(r.cobradoMes), r.hoyN + ' pago(s) hoy', 'ok') + kpiH('Ganancia del mes', g.money(r.gana), 'cobrado − costo de cupos cobrados', r.gana < 0 ? 'mal' : 'ok') + kpiH('Vencido sin pagar', g.money(r.c.T.deuda), r.c.morosos.length + ' cliente(s)', r.c.T.deuda ? 'mal' : 'ok') + '</div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap">' + tabs.map(function (t) { return '<button class="btn' + (tab === t[0] ? ' pri' : '') + '" data-subtab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
     if (tab === 'cobros') return h + bloqueEmpresaG(o, g);
     if (fd.vivo) h += '<div class="peq" style="color:#8b95a1">En vivo desde NEXO AUTOMATIC: se actualiza solo cada vez que entras o cada minuto. Si registras movimientos de esta empresa en NEXO Finance, aquí se muestran esos.</div>';
