@@ -14,7 +14,7 @@
 
   var css = document.createElement('style');
   css.textContent =
-    '#v-mis-empresas{padding:8px 0 40px}.me h2{font:700 22px/1.2 "Inter Tight",Inter,system-ui,sans-serif;margin:0 0 4px}.me .sub{color:var(--mut);margin:0 0 16px;font-size:14px}' +
+    '#v-mis-empresas{padding:8px 0 40px}.me{max-width:826px;margin:0 auto;padding:16px 20px}.me b{background:none;display:inline}.me h2{font:700 22px/1.2 "Inter Tight",Inter,system-ui,sans-serif;margin:0 0 4px}.me .sub{color:var(--mut);margin:0 0 16px;font-size:14px}' +
     '.me .bar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.me button,.me .btn{font:600 14px Inter,system-ui,sans-serif;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}' +
     '.me button.pri{background:var(--cel);color:#000;border-color:var(--cel)}.me button.pel{color:var(--neg)}.me button:disabled{opacity:.5;cursor:default}' +
     '.me .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}' +
@@ -92,7 +92,7 @@
 
   function pintar() {
     var hay = filas.length;
-    root.innerHTML = '<div class="me"><h2>Mis empresas</h2><p class="sub">Todas tus empresas en un lugar: su web, su repositorio, Vercel y Supabase.' + (revisadoEn ? ' Última revisión: ' + esc(revisadoEn) + '.' : '') + '</p>' +
+    root.innerHTML = '<div class="me"><h2>Mis empresas</h2><p class="sub">Todas tus empresas en un lugar: su web, su repositorio, Vercel y Supabase.' + (revisadoEn ? ' Última revisión: ' + esc(revisadoEn) : '') + '</p>' +
       '<div class="bar"><button class="pri" id="me-rev"' + (hay ? '' : ' disabled') + '>Revisar estado ahora</button><button id="me-new">Agregar empresa</button></div>' +
       '<div class="msg' + (aviso && /No se pudo|Inicia/.test(aviso) ? ' bad' : '') + '" id="me-msg">' + esc(aviso) + '</div>' +
       (editando ? formulario() : '') +
