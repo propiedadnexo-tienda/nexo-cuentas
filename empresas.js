@@ -237,6 +237,43 @@
     return h + ems.map(function (o) { return bloqueEmpresaG(o, g); }).join('');
   }
 
+
+  /* ---------- Agregar cliente (se crea en NEXO AUTOMATIC) ---------- */
+  function formCliente(o, g) {
+    var F = S.cli, c = g.calc(o), plats = o.plataformas || [];
+    var cuentas = c.cms.filter(function (cm) { return cm.plataforma_id === F.plat && (!cm.cap || cm.libres > 0); }).sort(function (a, b) { return (b.libres || 0) - (a.libres || 0); });
+    var pl = plats.filter(function (p) { return p.id === F.plat; })[0];
+    var op = function (v, t, sel) { return '<option value="' + esc(v) + '"' + (sel ? ' selected' : '') + '>' + esc(t) + '</option>'; };
+    return '<form id="nx-cli" class="card"><h3>Agregar cliente a ' + esc(o.nombre) + '</h3><p class="mut" style="margin:0;font-size:13px">Se crea en NEXO AUTOMATIC con su cupo, su vencimiento y, si ya pagó, su pago. No se le envía ningún mensaje.</p>' +
+      '<label>Nombre<input name="nombre" value="' + esc(F.nombre) + '" autocomplete="off" required></label>' +
+      '<label>Teléfono (con código de país)<input name="telefono" value="' + esc(F.telefono) + '" placeholder="+51 999 999 999" autocomplete="off" required></label>' +
+      '<label>Plataforma<select name="plat" data-clichg="plat">' + op('', 'Elige una plataforma', !F.plat) + plats.map(function (p) { return op(p.id, p.nombre || p.name || p.id, p.id === F.plat); }).join('') + '</select></label>' +
+      (F.plat ? '<label>Cuenta madre (solo las que tienen cupo)<select name="correo">' + op('', cuentas.length ? 'Elige una cuenta' : 'No hay cuentas con cupo libre', !F.correo) + cuentas.map(function (cm) { return op(cm.correo, cm.correo + (cm.cap ? ' · quedan ' + cm.libres + ' de ' + cm.cap : ' · sin límite de cupos'), cm.correo === F.correo); }).join('') + '</select></label>' : '') +
+      '<label>Precio (S/)<input name="precio" value="' + esc(F.precio) + '" inputmode="decimal" placeholder="' + (pl && pl.precio != null ? esc(pl.precio) : 'precio del plan') + '" autocomplete="off"></label>' +
+      '<label>Ciclo<select name="ciclo">' + [1, 3, 6, 12].map(function (n) { return op(String(n), n === 1 ? 'Mensual' : n + ' meses', String(F.ciclo) === String(n)); }).join('') + '</select></label>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-size:14px;color:#eef1f4"><input type="checkbox" name="pagado"' + (F.pagado ? ' checked' : '') + ' style="width:auto"> Ya pagó (registra el pago de hoy)</label>' +
+      (F.msg ? '<div class="msg ' + (F.mal ? 'bad' : 'ok') + '">' + esc(F.msg) + '</div>' : '') +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" type="submit"' + (F.enviando ? ' disabled' : '') + '>' + (F.enviando ? 'Agregando…' : 'Agregar cliente') + '</button><button class="btn" type="button" data-clix="1">Cerrar</button></div></form>';
+  }
+  function leerFormCli(f) {
+    var d = new FormData(f); S.cli.nombre = String(d.get('nombre') || ''); S.cli.telefono = String(d.get('telefono') || ''); S.cli.plat = String(d.get('plat') || ''); S.cli.correo = String(d.get('correo') || ''); S.cli.precio = String(d.get('precio') || ''); S.cli.ciclo = String(d.get('ciclo') || '1'); S.cli.pagado = d.get('pagado') === 'on';
+  }
+  async function enviarCliente(f, o) {
+    leerFormCli(f); var F = S.cli;
+    if (!F.nombre.trim() || !F.telefono.trim() || !F.plat || !F.correo) { F.msg = 'Completa nombre, teléfono, plataforma y cuenta madre.'; F.mal = true; return pintar(); }
+    var precio = F.precio.trim() === '' ? null : Number(F.precio.replace(',', '.'));
+    if (precio !== null && !isFinite(precio)) { F.msg = 'El precio no es válido.'; F.mal = true; return pintar(); }
+    if (!window.confirm('Agregar a ' + F.nombre.trim() + ' en ' + o.nombre + ' (cuenta ' + F.correo + ')?')) return;
+    F.enviando = true; F.msg = ''; pintar();
+    try {
+      var m = await window.NX_G.agregarCliente({ empresa: o.id, nombre: F.nombre.trim(), telefono: F.telefono.trim(), plataforma: F.plat, correo: F.correo, precio: precio, ciclo: Number(F.ciclo) || 1, pagado: !!F.pagado });
+      await auditar('cliente_agregado', null, { nombre: F.nombre.trim(), empresa: o.nombre });
+      S.cli = { open: true, nombre: '', telefono: '', plat: F.plat, correo: '', precio: '', ciclo: '1', pagado: false, msg: m + ' Puedes agregar otro.', mal: false };
+      window.NX_G.load(); setTimeout(pintar, 2500);
+    } catch (er) { F.enviando = false; F.msg = er.message; F.mal = true; }
+    pintar();
+  }
+
   /* ---------- Sub-empresas dentro de NEXO AUTOMATIC ---------- */
   async function cargarPagos() {
     if (S.pagosCarga || !window.NX_G || !window.NX_G.pagos) return; S.pagosCarga = true;
@@ -287,10 +324,11 @@
   }
   function vSub(f, o) {
     var g = gest(), r = resumenG(o, g), fd = finDe(o, g), tab = S.subtab || 'cobros', ahora = hoyISO().slice(0, 7);
+    if (!S.cli) S.cli = { open: false, nombre: '', telefono: '', plat: '', correo: '', precio: '', ciclo: '1', pagado: false };
     var ing = 0, gas = 0, ingM = 0, gasM = 0;
     fd.movs.forEach(function (x) { var v = pen(x, g); if (x.tipo === 'ingreso') { ing += v; if (String(x.fecha).slice(0, 7) === ahora) ingM += v; } else if (x.tipo === 'gasto') { gas += v; if (String(x.fecha).slice(0, 7) === ahora) gasM += v; } });
     var tabs = [['cobros', 'Cobros y cuentas'], ['finanzas', 'Finanzas propias'], ['movs', 'Movimientos · ' + fd.movs.length], ['pend', 'Por cobrar y pagar · ' + fd.pend.length]];
-    var h = '<header><button class="btn" data-ir="' + f.id + '">← ' + esc(f.nombre) + '</button> <span class="mut" style="margin-left:8px">/</span> <h1 style="display:inline;margin-left:8px">' + esc(o.nombre) + '</h1></header>' +
+    var h = '<header><button class="btn" data-ir="' + f.id + '">← ' + esc(f.nombre) + '</button> <span class="mut" style="margin-left:8px">/</span> <h1 style="display:inline;margin-left:8px">' + esc(o.nombre) + '</h1><button class="btn pri" style="float:right" data-clio="1">+ Agregar cliente</button></header>' + (S.cli.open ? formCliente(o, g) : '') +
       '<div class="g g3">' + kpiH('Cobrado este mes', g.money(r.cobradoMes), r.hoyN + ' pago(s) hoy', 'ok') + kpiH('Ganancia del mes', g.money(r.gana), 'cobrado − costo de cupos cobrados', r.gana < 0 ? 'mal' : 'ok') + kpiH('Vencido sin pagar', g.money(r.c.T.deuda), r.c.morosos.length + ' cliente(s)', r.c.T.deuda ? 'mal' : 'ok') + '</div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap">' + tabs.map(function (t) { return '<button class="btn' + (tab === t[0] ? ' pri' : '') + '" data-subtab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
     if (tab === 'cobros') return h + bloqueEmpresaG(o, g);
@@ -477,6 +515,8 @@
     if (D.cal != null && t.hasAttribute('data-cal')) { if (D.cal === '0') { S.cal.y = new Date().getFullYear(); S.cal.m = new Date().getMonth(); } else { S.cal.m += +D.cal; if (S.cal.m < 0) { S.cal.m = 11; S.cal.y--; } if (S.cal.m > 11) { S.cal.m = 0; S.cal.y++; } } S.cal.dia = null; return pintar(); }
     if (D.ftab) { var pt = D.ftab.split('|'); S.ftab[pt[1]] = pt[0]; S.cal.dia = null; return pintar(); }
     if (D.sub) { var fa = S.filas.filter(esAuto)[0]; if (!fa) return; S.sel = fa.id; S.vista = 'negocio'; S.sub = D.sub; S.subtab = 'cobros'; S.editando = null; S.aviso = ''; S.cal.dia = null; cargarGestionSilenciosa(); pintar(); window.scrollTo(0, 0); return; }
+    if (D.clio) { S.cli = S.cli || {}; S.cli.open = true; S.cli.msg = ''; return pintar(); }
+    if (D.clix) { S.cli.open = false; return pintar(); }
     if (D.vch) {
       if (D.vch === 'voucher') { var w = window.open('', '_blank'); try { var jv = await llamar('/api/negocio-accion', { empresa_id: D.emp, accion: 'voucher', cobro: D.id }); if (jv.url && w) w.location = jv.url; else { if (w) w.close(); aviso(jv.error || 'No se pudo abrir el voucher.', true); pintar(); } } catch (er) { if (w) w.close(); aviso(er.message, true); pintar(); } return; }
       var nota = ''; if (D.vch === 'rechazar') { nota = window.prompt('Motivo del rechazo (se guarda en el cobro):', '') || ''; } 
@@ -544,9 +584,11 @@
     }
   });
 
+  root.addEventListener('change', function (ev) { var t = ev.target; if (t && t.getAttribute && t.getAttribute('data-clichg') === 'plat') { leerFormCli(t.form); S.cli.correo = ''; S.cli.msg = ''; pintar(); } });
   root.addEventListener('submit', async function (ev) {
     ev.preventDefault();
     if (ev.target.id === 'nx-form') return guardarEmpresa(ev.target);
+    if (ev.target.id === 'nx-cli') return enviarCliente(ev.target, subActual());
     if (ev.target.id === 'nx-fila') {
       var t = S.filasT, fila = t.filas[S.editFila], campos = {}, resumen = [];
       Array.prototype.forEach.call(ev.target.elements, function (el) { if (el.name && el.value !== el.dataset.orig) { campos[el.name] = el.value === '' ? null : el.value; resumen.push(el.name + ': «' + el.dataset.orig + '» → «' + el.value + '»'); } });
