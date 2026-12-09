@@ -236,6 +236,23 @@
   }
 
   /* ---------- Sub-empresas dentro de NEXO AUTOMATIC ---------- */
+  async function cargarPagos() {
+    if (S.pagosCarga || !window.NX_G || !window.NX_G.pagos) return; S.pagosCarga = true;
+    try { S.pagos = await window.NX_G.pagos(); } catch (er) { S.pagos = { error: er.message }; }
+    S.pagosCarga = false; pintar();
+  }
+  function pagoDe(o) { var p = S.pagos && S.pagos.pagos; return p ? (p.empresas || []).filter(function (x) { return x.id === o.id; })[0] || null : null; }
+  function bloquePago(o, g) {
+    var pg = pagoDe(o); if (!pg) return '';
+    var est = { active: 'Plan activo', pending: 'Pendiente de activar', past_due: 'En mora', expired: 'Vencido', sin_plan: 'Sin plan' }[pg.estado] || pg.estado;
+    var col = pg.vencido || pg.estado === 'past_due' || pg.estado === 'expired' ? '#f87171' : pg.estado === 'active' ? '#86efac' : '#facc15';
+    return '<div style="border-top:1px solid #1f262e;padding-top:10px;display:grid;gap:4px;font-size:13px"><div style="display:flex;gap:8px;align-items:center"><span class="mut" style="flex:1">Paga a NEXO AUTOMATIC</span><span class="pill" style="color:' + col + '">' + esc(est) + '</span></div>' +
+      '<div style="display:flex"><span class="mut" style="flex:1">Plan' + (pg.plan ? ' · ' + esc(pg.plan) : '') + '</span><b>' + g.money(pg.mensualidad) + ' /mes</b></div>' +
+      '<div style="display:flex"><span class="mut" style="flex:1">Vence</span><b>' + esc(pg.vence || '—') + (pg.dias_plan != null ? ' <span class="peq">(' + (pg.dias_plan < 0 ? 'hace ' + Math.abs(pg.dias_plan) : 'en ' + pg.dias_plan) + ' d)</span>' : '') + '</b></div>' +
+      '<div style="display:flex"><span class="mut" style="flex:1">Pagado este mes / total</span><b>' + g.money(pg.pagado_pen_mes) + ' / ' + g.money(pg.pagado_pen_total) + '</b></div>' +
+      (pg.debe_pen ? '<div style="display:flex"><span class="mut" style="flex:1">Debe</span><b style="color:#f87171">' + g.money(pg.debe_pen) + '</b></div>' : '') +
+      (pg.vouchers_por_revisar && pg.vouchers_por_revisar.length ? '<div class="peq" style="color:#facc15">' + pg.vouchers_por_revisar.length + ' voucher(s) por revisar en el Panel Maestro de NEXO AUTOMATIC</div>' : '') + '</div>';
+  }
   function esAuto(f) { return normN(f.nombre) === 'nexoautomatic'; }
   function subsG() { var g = gest(); return g && g.G && Array.isArray(g.G.empresas) ? g.G.empresas : []; }
   function subActual() { return subsG().filter(function (o) { return o.id === S.sub; })[0] || null; }
@@ -248,13 +265,14 @@
     var r = resumenG(o, g), c = r.c, mal = c.morosos.length;
     return '<div class="card" style="border-left:3px solid ' + (mal ? '#f87171' : '#86efac') + '"><div style="display:flex;gap:10px;align-items:center"><b style="flex:1;font:700 16px \'Inter Tight\',Inter">' + esc(o.nombre) + '</b>' + (mal ? '<span class="pill" style="color:#f87171;border-color:#4a2424">' + mal + ' sin pagar</span>' : '<span class="pill" style="color:#86efac">Al día</span>') + '</div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-size:13px"><span class="mut">Clientes activos</span><b style="text-align:right">' + c.activos.length + '</b><span class="mut">Cobrado este mes</span><b style="text-align:right">' + g.money(r.cobradoMes) + '</b><span class="mut">Ganancia del mes</span><b style="text-align:right;color:' + (r.gana < 0 ? '#f87171' : '#86efac') + '">' + g.money(r.gana) + '</b><span class="mut">Por liberar</span><b style="text-align:right">' + (c.morosos.length + c.porCerrar.length) + ' cuenta(s)</b><span class="mut">Deuda</span><b style="text-align:right;color:' + (c.T.deuda ? '#f87171' : '#eef1f4') + '">' + g.money(c.T.deuda) + '</b></div>' +
-      '<div><button class="btn pri" data-sub="' + esc(o.id) + '">Entrar</button></div></div>';
+      '' + bloquePago(o, g) + '<div><button class="btn pri" data-sub="' + esc(o.id) + '">Entrar</button></div></div>';
   }
   function vSubs(f) {
     var g = gest(), h = cabecera(f);
     if (!g || !g.G || !Array.isArray(g.G.empresas)) return h + (S.fin ? '<p class="mut">Cargando las empresas de NEXO AUTOMATIC…</p>' : '<div class="aviso"><b>NEXO AUTOMATIC no está conectado.</b><br>Pega el código de tu cuenta en NEXO Finance → Administración.</div>');
-    var subs = subsG();
-    return h + '<div><h3 style="margin:0 0 4px">Empresas que trabajan con NEXO AUTOMATIC · ' + subs.length + '</h3><p class="mut" style="margin:0">Entra a cada una para ver sus finanzas, movimientos, cobros y cuentas.</p></div><div class="g gc">' + subs.map(function (o) { return tarjetaSub(o, g); }).join('') + '</div>';
+    var subs = subsG(); if (!S.pagos) cargarPagos();
+    var pp = S.pagos && S.pagos.pagos, resumenP = pp ? '<div class="g g3">' + kpiH('Pagado a NEXO AUTOMATIC este mes', g.money(pp.totales.pagado_mes), 'planes de tus empresas', 'ok') + kpiH('Planes vencidos que deben', g.money(pp.totales.debe), '', pp.totales.debe ? 'mal' : 'ok') + kpiH('Vouchers por revisar', String(pp.totales.vouchers_por_revisar), 'en el Panel Maestro', pp.totales.vouchers_por_revisar ? 'aviso' : 'ok') + '</div>' : S.pagos && S.pagos.sin_ruta ? '<div class="aviso">Los pagos de cada empresa a NEXO AUTOMATIC aparecerán cuando se publique la ruta de pagos en NEXO AUTOMATIC.</div>' : S.pagos && S.pagos.error ? '<div class="msg bad">' + esc(S.pagos.error) + '</div>' : '';
+    return h + resumenP + '<div><h3 style="margin:0 0 4px">Empresas que trabajan con NEXO AUTOMATIC · ' + subs.length + '</h3><p class="mut" style="margin:0">Entra a cada una para ver sus finanzas, movimientos, cobros y cuentas.</p></div><div class="g gc">' + subs.map(function (o) { return tarjetaSub(o, g); }).join('') + '</div>';
   }
   function vSub(f, o) {
     var g = gest(), r = resumenG(o, g), fd = finDe(o, g), tab = S.subtab || 'cobros', ahora = hoyISO().slice(0, 7);
