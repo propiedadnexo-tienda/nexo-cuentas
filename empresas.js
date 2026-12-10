@@ -83,7 +83,8 @@
   function pintarLateral() {
     var h = '<aside><div class="logo"><i>N</i><div><b>NEXO Admin</b><small>Panel del dueño</small></div></div>' +
       '<button class="nb' + (S.vista === 'general' ? ' on' : '') + '" data-v="general"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span style="flex:1">Todas las empresas</span><span class="peq">' + S.filas.length + '</span></button>' +
-      '<button class="nb' + (S.vista === 'finanzas' ? ' on' : '') + '" data-v="finanzas"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M16.5 7.5C16 6 14.3 5 12 5S8 6.2 8 8s1.6 2.4 4 3 4 1.2 4 3-1.8 3-4 3-4-1-4.5-2.5"/></svg><span style="flex:1">Finanzas y cobros</span>' + (alertasGlobales().length ? '<span class="pill" style="color:#f87171;border-color:#4a2424">' + alertasGlobales().length + '</span>' : '') + '</button><div class="lbl">Empresas</div>';
+      '<button class="nb' + (S.vista === 'finanzas' ? ' on' : '') + '" data-v="finanzas"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M16.5 7.5C16 6 14.3 5 12 5S8 6.2 8 8s1.6 2.4 4 3 4 1.2 4 3-1.8 3-4 3-4-1-4.5-2.5"/></svg><span style="flex:1">Finanzas y cobros</span>' + (alertasGlobales().length ? '<span class="pill" style="color:#f87171;border-color:#4a2424">' + alertasGlobales().length + '</span>' : '') + '</button>' +
+      '<button class="nb' + (S.vista === 'soporte' ? ' on' : '') + '" data-v="soporte"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span style="flex:1">Soporte (tablet)</span>' + (S.sop && S.sop.bot && S.sop.bot.activo ? '<span class="pill" style="color:#4ade80">ON</span>' : '') + '</button><div class="lbl">Empresas</div>';
     S.filas.forEach(function (f) {
       var abierta = S.vista !== 'general' && S.sel === f.id, e = S.estado[f.id];
       h += '<div class="emp' + (abierta ? ' on' : '') + '"><button class="nb" data-e="' + f.id + '"><span class="dot ' + (e ? e.estado : '') + '"></span><span style="flex:1">' + esc(f.nombre) + '</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b95a1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(' + (abierta ? 90 : 0) + 'deg)"><path d="M9 6l6 6-6 6"/></svg></button>';
@@ -539,12 +540,45 @@
     return cabecera(f) + '<div class="card" style="padding:0">' + (S.hist.length ? S.hist.map(function (x) { return '<div class="row"><span class="peq" style="flex:0 0 60px">' + hace(x.creado) + '</span><span style="flex:1"><b>' + esc(x.accion.replace(/_/g, ' ')) + '</b> <span class="peq">' + esc(x.detalle && (x.detalle.nombre || x.detalle.tabla || x.detalle.ruta) || '') + '</span></span></div>'; }).join('') : '<div class="row mut">Aún no hay cambios registrados.</div>') + '</div>';
   }
 
+
+  /* ===== Soporte (tablet): bot de WhatsApp atendido desde una tablet con la app NEXO Soporte ===== */
+  S.sop = S.sop || { bot: null, log: [], cargado: false, codigo: '' };
+  function hace(t) { if (!t) return 'nunca'; var m = Math.round((Date.now() - new Date(t).getTime()) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.round(m / 60) + ' h' : 'hace ' + Math.round(m / 1440) + ' d'; }
+  async function cargarSoporte() {
+    var b = await cli.from('soporte_bot').select('*').maybeSingle();
+    var l = await cli.from('soporte_log').select('*').order('creado', { ascending: false }).limit(40);
+    S.sop.bot = b.data || null; S.sop.log = l.data || []; S.sop.cargado = true; S.sop.err = b.error ? b.error.message : '';
+    pintar();
+  }
+  function vSoporte() {
+    var q = S.sop, b = q.bot, on = b && b.activo, vivo = b && b.ultimo_latido && Date.now() - new Date(b.ultimo_latido).getTime() < 15 * 60000;
+    var h = '<h2 style="margin:0 0 4px">Soporte por WhatsApp (tablet)</h2><p class="mut" style="margin:0 0 14px">Una tablet con la app NEXO Soporte lee los mensajes del número de soporte y Claude los contesta desde el propio WhatsApp. Lo dudoso (quejas, pagos, fotos) lo deja para una persona.</p>';
+    if (q.err) h += '<div class="msg bad">' + esc(q.err) + '</div>';
+    if (!q.cargado) return h + '<p class="mut">Cargando…</p>';
+    h += '<div class="card"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><b>Estado</b><span class="pill" style="' + (on ? 'color:#4ade80' : 'color:#f87171') + '">' + (on ? 'Bot encendido' : 'Bot apagado') + '</span><span class="pill" style="' + (vivo ? 'color:#4ade80' : 'color:#fbbf24') + '">Tablet: ' + (vivo ? 'conectada' : (b ? 'sin señal · ' + hace(b.ultimo_latido) : 'sin vincular')) + '</span><span style="flex:1"></span><button class="btn pri" data-sop="toggle">' + (on ? 'Apagar bot' : 'Encender bot') + '</button></div></div>';
+    h += '<div class="card"><h3>Instrucciones del bot</h3><p class="mut">Lo único que el bot puede decir: qué vendes, precios, horarios, cómo se paga, preguntas frecuentes y cuándo pasar a una persona. Si algo no está aquí, no lo inventa.</p><textarea id="sop-ins" rows="12" style="width:100%;box-sizing:border-box" maxlength="12000">' + esc(b ? b.instrucciones : '') + '</textarea><div style="margin-top:8px"><button class="btn pri" data-sop="guardar">Guardar instrucciones</button></div></div>';
+    h += '<div class="card"><h3>Vincular la tablet</h3><p class="mut">Genera un código, instala la app NEXO Soporte en la tablet y pégalo allí. Un código nuevo desconecta la tablet anterior.' + (b && b.token_fin ? ' Código actual termina en <b class="mono">' + esc(b.token_fin) + '</b>.' : '') + '</p>' +
+      (q.codigo ? '<div class="msg ok">Copia este código ahora (no se vuelve a mostrar):<br><input readonly class="mono" style="width:100%;box-sizing:border-box;margin-top:6px" value="' + esc(q.codigo) + '" onfocus="this.select()"></div>' : '') +
+      '<button class="btn" data-sop="codigo">' + (b && b.token_fin ? 'Generar código nuevo' : 'Generar código') + '</button></div>';
+    h += '<div class="card" style="padding:0"><div style="padding:14px 16px;border-bottom:1px solid #1f262e"><h3 style="margin:0">Lo último que atendió el bot</h3></div>';
+    if (!q.log.length) h += '<p class="mut" style="padding:14px 16px;margin:0">Aún no hay mensajes.</p>';
+    q.log.forEach(function (x) { var c = x.accion === 'responder' ? '#4ade80' : x.accion === 'derivar' ? '#fbbf24' : x.accion === 'error' ? '#f87171' : '#94a3b8'; h += '<div style="padding:10px 16px;border-bottom:1px solid #1f262e"><div style="display:flex;gap:8px"><b>' + esc(x.chat) + '</b><span class="pill" style="color:' + c + '">' + (x.accion === 'derivar' ? 'necesita persona' : x.accion) + '</span><span class="mut" style="margin-left:auto">' + hace(x.creado) + '</span></div><div class="mut">Cliente: ' + esc(x.entrada) + '</div>' + (x.salida ? '<div>Bot: ' + esc(x.salida) + '</div>' : '') + '</div>'; });
+    return h + '</div>';
+  }
+  async function accionSoporte(a) {
+    var q = S.sop, uid = (await cli.auth.getUser()).data.user.id;
+    if (a === 'guardar') { var v = (root.querySelector('#sop-ins') || {}).value || ''; var r = await cli.from('soporte_bot').upsert({ user_id: uid, instrucciones: v.slice(0, 12000) }, { onConflict: 'user_id' }); if (r.error) aviso('No se pudo guardar: ' + r.error.message, true); else { aviso('Instrucciones guardadas.'); await auditar('soporte_instrucciones', null, { largo: v.length }); } }
+    if (a === 'toggle') { var nuevo = !(q.bot && q.bot.activo); if (nuevo && !(q.bot && q.bot.instrucciones && q.bot.instrucciones.trim())) { aviso('Primero escribe y guarda las instrucciones.', true); return pintar(); } var r2 = await cli.from('soporte_bot').upsert({ user_id: uid, activo: nuevo }, { onConflict: 'user_id' }); if (r2.error) aviso(r2.error.message, true); else { aviso(nuevo ? 'Bot encendido.' : 'Bot apagado.'); await auditar(nuevo ? 'soporte_on' : 'soporte_off', null, {}); } }
+    if (a === 'codigo') { var bytes = new Uint8Array(24); crypto.getRandomValues(bytes); var tok = 'NS1' + Array.prototype.map.call(bytes, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); var dig = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tok)); var hex = Array.prototype.map.call(new Uint8Array(dig), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); var r3 = await cli.from('soporte_bot').upsert({ user_id: uid, token_hash: hex, token_fin: tok.slice(-4) }, { onConflict: 'user_id' }); if (r3.error) aviso(r3.error.message, true); else { q.codigo = tok; aviso('Código generado.'); await auditar('soporte_codigo', null, {}); } }
+    await cargarSoporte();
+  }
+
   function pintar() {
     var f = emp(), nombreVista = (OPC.filter(function (o) { return o[0] === S.vista; })[0] || [])[1];
-    var cuerpo = S.cargando ? '<p class="mut">Cargando…</p>' : S.editando === 'nueva' ? formEmpresa() : S.vista === 'finanzas' ? vFinanzas() : S.vista === 'general' || !f ? vGeneral() : S.vista === 'negocio' ? vNegocio(f) : S.vista === 'resumen' ? vResumen(f) : S.vista === 'datos' ? vDatos(f) : S.vista === 'codigo' ? vCodigo(f) : S.vista === 'emergencia' ? vEmergencia(f) : vHistorial(f);
+    var cuerpo = S.cargando ? '<p class="mut">Cargando…</p>' : S.editando === 'nueva' ? formEmpresa() : S.vista === 'finanzas' ? vFinanzas() : S.vista === 'soporte' ? vSoporte() : S.vista === 'general' || !f ? vGeneral() : S.vista === 'negocio' ? vNegocio(f) : S.vista === 'resumen' ? vResumen(f) : S.vista === 'datos' ? vDatos(f) : S.vista === 'codigo' ? vCodigo(f) : S.vista === 'emergencia' ? vEmergencia(f) : vHistorial(f);
     // No se pierde lo que se está escribiendo si solo cambia el aviso.
     var ta = root.querySelector('#nx-txt'); if (ta && S.archivo && !S.archivo.revisando) S.archivo.texto = ta.value;
-    root.innerHTML = '<div class="nx">' + pintarLateral() + '<main><div class="top"><div class="ruta">' + (S.vista === 'finanzas' ? 'Finanzas y cobros' : S.vista === 'general' || !f ? 'Todas las empresas' : esc(f.nombre) + '  /  ' + esc(nombreVista || '')) + '</div><button class="btn pri" data-acc="revisar-todo">Revisar todo ahora</button></div><div class="cont">' + (S.aviso ? '<div class="msg' + (S.mal ? ' bad' : ' ok') + '">' + esc(S.aviso) + '</div>' : '') + cuerpo + '</div></main></div>';
+    root.innerHTML = '<div class="nx">' + pintarLateral() + '<main><div class="top"><div class="ruta">' + (S.vista === 'finanzas' ? 'Finanzas y cobros' : S.vista === 'soporte' ? 'Soporte (tablet)' : S.vista === 'general' || !f ? 'Todas las empresas' : esc(f.nombre) + '  /  ' + esc(nombreVista || '')) + '</div><button class="btn pri" data-acc="revisar-todo">Revisar todo ahora</button></div><div class="cont">' + (S.aviso ? '<div class="msg' + (S.mal ? ' bad' : ' ok') + '">' + esc(S.aviso) + '</div>' : '') + cuerpo + '</div></main></div>';
   }
 
   function ir(vista, id) {
@@ -572,6 +606,8 @@
   root.addEventListener('click', async function (ev) {
     var t = ev.target.closest('button'); if (!t) return;
     var D = t.dataset;
+    if (t.hasAttribute('data-sop')) return accionSoporte(D.sop);
+    if (D.v === 'soporte') { S.vista = 'soporte'; S.editando = null; S.aviso = ''; S.sop.codigo = ''; pintar(); return cargarSoporte(); }
     if (D.v === 'finanzas') { S.vista = 'finanzas'; S.editando = null; S.aviso = ''; return cargarGestion(); }
     if (D.dia != null && D.dia !== undefined && t.hasAttribute('data-dia')) { S.cal.dia = D.dia || null; return pintar(); }
     if (D.cal != null && t.hasAttribute('data-cal')) { if (D.cal === '0') { S.cal.y = new Date().getFullYear(); S.cal.m = new Date().getMonth(); } else { S.cal.m += +D.cal; if (S.cal.m < 0) { S.cal.m = 11; S.cal.y--; } if (S.cal.m > 11) { S.cal.m = 0; S.cal.y++; } } S.cal.dia = null; return pintar(); }
