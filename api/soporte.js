@@ -36,6 +36,7 @@ module.exports = async (req, res) => {
   const ultimo = msgs.length ? msgs[msgs.length - 1] : null;
   const fin = (accion, texto, entrada) => rpc('soporte_anotar', { p_token: token, p_chat: chat, p_entrada: entrada || (ultimo && ultimo.texto) || '', p_salida: texto || '', p_accion: accion });
 
+  if (b.derivar) { await fin('derivar', '', String(b.texto || '').slice(0, 2000)); return res.status(200).json({ accion: 'derivar', activo: !!cfg.activo }); }
   if (!cfg.activo) return res.status(200).json({ accion: 'ignorar', activo: false });
   if (!ultimo || ultimo.de !== 'cliente') return res.status(200).json({ accion: 'ignorar', activo: true });
   if ((cfg.respuestas_hora || 0) >= MAX_HORA) { await fin('derivar', 'Tope por hora'); return res.status(200).json({ accion: 'derivar', texto: '', motivo: 'tope_hora' }); }
